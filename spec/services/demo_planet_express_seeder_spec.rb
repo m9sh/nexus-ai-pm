@@ -16,8 +16,9 @@ RSpec.describe Demo::PlanetExpressSeeder do
     expect(workspace.projects.pluck(:key)).to include("delivery-automation", "ship-reliability", "route-optimization", "sandbox-verification", "rails-sandbox-verification")
     expect(workspace.projects.find_by!(key: "sandbox-verification").repository_url).to include("hello-world-typescript")
     expect(workspace.projects.find_by!(key: "rails-sandbox-verification").repository_url).to include("hello-world-rails")
-    expect(workspace.code_model_profiles.pluck(:name)).to include("Oracle Qwen", "Oracle Qwen2 Fast")
-    expect(workspace.code_model_profiles.find_by!(default_profile: true)).to have_attributes(name: "Oracle Qwen2 Fast", model: "qwen2.5-coder:1.5b")
+    expect(workspace.code_model_profiles).to be_empty
+    expect(workspace.codex_sessions).to be_empty
+    expect(workspace.admin_model_requests).to be_empty
     expect(workspace.agent_definitions.pluck(:key)).to include("planning-agent", "implementation-agent", "cloud-sandbox-agent", "verification-agent")
     expect(workspace.agent_swarm_definitions.pluck(:key)).to include("implementation-swarm", "cloud-sandbox-swarm", "maintenance-swarm")
     expect(workspace.repository_connections.find_by!(name: "Sandbox Verification").provider).to be_in(%w[local github])
@@ -26,7 +27,8 @@ RSpec.describe Demo::PlanetExpressSeeder do
     expect(workspace.action_definitions.find_by!(key: "verify-typescript-sandbox").runtime_config).to include("real_sandbox_in_demo" => true)
     expect(workspace.action_definitions.find_by!(key: "verify-ruby-rails-sandbox").runtime_config).to include("real_sandbox_in_demo" => true, "language" => "ruby", "framework" => "rails")
     expect(workspace.action_definitions.find_by!(key: "cloud-rails-code").runtime_config).to include("runner_mode" => "cloud_worker", "sandbox_kind" => "cloud_vm", "language" => "ruby", "framework" => "rails")
-    expect(workspace.action_definitions.find_by!(key: "local-model-plan").runtime_config).to include("mode" => "live", "max_tokens" => 420)
+    expect(workspace.action_definitions.find_by!(key: "local-model-plan").runtime_config).to include("demo_model_access" => "disabled", "max_tokens" => 420)
+    expect(workspace.action_definitions.find_by!(key: "local-model-plan").runtime_config).not_to include("mode")
     expect(workspace.action_definitions.find_by!(key: "local-model-plan").output_schema.fetch("required")).to include("plan", "acceptance_checks")
     expect(workspace.action_definitions.find_by!(key: "local-model-plan").runtime_config).not_to include("model")
     expect(workspace.action_definitions.find_by!(key: "plan-story").agent_definition.key).to eq("planning-agent")

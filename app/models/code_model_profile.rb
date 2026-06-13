@@ -4,7 +4,7 @@ class CodeModelProfile < ApplicationRecord
   DEFAULT_MODELS = {
     "ollama" => "qwen3-coder:30b",
     "openai" => "gpt-4.1",
-    "anthropic" => "claude-sonnet-4-5"
+    "anthropic" => "claude-sonnet-4-6"
   }.freeze
   DEFAULT_BASE_URLS = {
     "ollama" => "http://xmode-ollama:11434",
@@ -30,12 +30,22 @@ class CodeModelProfile < ApplicationRecord
   validates :timeout_seconds, numericality: { greater_than: 0 }
   validates :temperature, numericality: { greater_than_or_equal_to: 0 }
   validates :max_tokens, :context_window, numericality: { greater_than: 0 }
+  validate :workspace_allows_profile
+  validate :byok_key_present_for_customer_profiles
 
   scope :active, -> { where(status: "active") }
 
   def self.ensure_default_for(workspace)
-    workspace.code_model_profiles.active.find_by(default_profile: true) ||
-      workspace.code_model_profiles.active.order(:created_at, :id).first ||
+    return if workspace.blank? || workspace.demo?
+
+    active_profiles = workspace.code_model_profiles.active.order(default_profile: :desc, created_at: :asc, id: :asc).to_a
+    runnable_profiles = active_profiles.select(&:runnable?)
+    runnable_profiles.find(&:default_profile?) || runnable_profiles.first || seed_private_runtime_default_for(workspace)
+  end
+
+  def self.seed_private_runtime_default_for(workspace)
+    return unless AiAccess.private_model_runtime_allowed?(workspace)
+
       workspace.code_model_profiles.find_or_initialize_by(
         provider: "ollama",
         name: "Oracle Qwen"
@@ -52,8 +62,9 @@ class CodeModelProfile < ApplicationRecord
       end
   end
 
-  def self.provider_options
-    PROVIDERS.map { |provider| [ provider.titleize, provider ] }
+  def self.provider_options(workspace = nil)
+    providers = workspace ? AiAccess.provider_options_for(workspace) : PROVIDERS
+    providers.map { |provider| [ provider.titleize, provider ] }
   end
 
   def api_key
@@ -72,6 +83,18 @@ class CodeModelProfile < ApplicationRecord
     provider.in?(%w[openai anthropic])
   end
 
+  def private_runtime?
+    provider == "ollama" || metadata.to_h["credential_mode"] == "private_runtime"
+  end
+
+  def runnable?
+    return false if workspace&.demo?
+    return AiAccess.private_model_runtime_allowed?(workspace) if private_runtime?
+    return resolved_api_key.present? if byok?
+
+    false
+  end
+
   def display_provider
     case provider
     when "ollama" then "Ollama"
@@ -82,7 +105,8 @@ class CodeModelProfile < ApplicationRecord
   end
 
   def credential_label
-    return "Private runtime" unless byok?
+    return "Disabled" if workspace&.demo?
+    return "Private runtime" if private_runtime?
     return "BYOK saved" if api_key_ciphertext.present?
     return "ENV fallback" if environment_api_key.present?
 
@@ -104,6 +128,8 @@ class CodeModelProfile < ApplicationRecord
   end
 
   def environment_api_key
+    return unless AiAccess.private_model_runtime_allowed?(workspace)
+
     case provider
     when "openai" then ENV["OPENAI_API_KEY"].presence
     when "anthropic" then ENV["ANTHROPIC_API_KEY"].presence
@@ -155,5 +181,24 @@ class CodeModelProfile < ApplicationRecord
     return if workspace.code_model_profiles.where(default_profile: true).exists?
 
     workspace.code_model_profiles.active.order(:created_at, :id).first&.update!(default_profile: true)
+  end
+
+  def workspace_allows_profile
+    return if workspace.blank?
+
+    if workspace.demo?
+      errors.add(:base, "Demo workspaces cannot use AI model profiles")
+    elsif private_runtime? && !AiAccess.private_model_runtime_allowed?(workspace)
+      errors.add(:provider, "private runtime is only available to Ideal Matter")
+    end
+  end
+
+  def byok_key_present_for_customer_profiles
+    return if workspace.blank? || workspace.demo?
+    return unless AiAccess.byok_required?(workspace)
+    return unless byok?
+    return if api_key_ciphertext.present?
+
+    errors.add(:api_key, "is required for BYOK model profiles")
   end
 end

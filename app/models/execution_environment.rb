@@ -57,6 +57,10 @@ class ExecutionEnvironment < ApplicationRecord
     runner_mode == "cloud_worker"
   end
 
+  def persistent_project_machine?
+    kind == "persistent_project_machine"
+  end
+
   def runner_label
     case runner_mode
     when "cloud_worker" then "Cloud worker"

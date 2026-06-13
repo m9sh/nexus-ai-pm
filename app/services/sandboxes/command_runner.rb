@@ -47,37 +47,20 @@ module Sandboxes
     private
 
     def execute
-      require "open3"
       require "timeout"
 
       Timeout.timeout(DEFAULT_TIMEOUT_SECONDS) do
-        if execution_environment&.docker?
-          execute_in_docker
-        else
-          Open3.capture3(@sandbox_command.command, chdir: sandbox_root.to_s)
-        end
+        Sandboxes::Engine.for(execution_environment).exec(
+          command: @sandbox_command.command,
+          worktree_path: sandbox_root,
+          unbundle: false,
+          on_docker_missing: :capture,
+          run: @run,
+          step: @sandbox_command.action_run_step
+        )
       end
     rescue Timeout::Error
       [ "", "Command timed out after #{DEFAULT_TIMEOUT_SECONDS} seconds", FailedStatus.new(nil) ]
-    end
-
-    def execute_in_docker
-      @run.append_log("Sandbox terminal using Docker image #{execution_environment.docker_image}", step: @sandbox_command.action_run_step)
-      Open3.capture3(
-        "docker",
-        "run",
-        "--rm",
-        "-v",
-        "#{sandbox_root}:/workspace",
-        "-w",
-        "/workspace",
-        execution_environment.docker_image,
-        "sh",
-        "-s",
-        stdin_data: @sandbox_command.command
-      )
-    rescue Errno::ENOENT
-      [ "", "Docker runner selected but docker is not available on this host", FailedStatus.new(nil) ]
     end
 
     def execution_environment
@@ -88,12 +71,8 @@ module Sandboxes
       @sandbox_root ||= Pathname.new(@sandbox_session.worktree_path.to_s).cleanpath
     end
 
-    def storage_root
-      @storage_root ||= Rails.root.join("storage", "runs").cleanpath
-    end
-
     def inside_storage_root?
-      sandbox_root.to_s.start_with?("#{storage_root}/")
+      Sandboxes::Engine.inside_storage_root?(sandbox_root)
     end
 
     def truncate(output)

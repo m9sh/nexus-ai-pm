@@ -39,7 +39,7 @@ RSpec.describe Providers::CodeModelClient do
   end
 
   it "calls a configured profile with the provided messages" do
-    workspace = Workspace.create!(name: "Spec")
+    workspace = Workspace.create!(name: "Ideal Matter", slug: "ideal-matter")
     profile = workspace.code_model_profiles.create!(
       name: "Oracle Qwen2 Fast",
       provider: "ollama",

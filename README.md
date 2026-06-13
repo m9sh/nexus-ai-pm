@@ -24,6 +24,7 @@ Useful environment variables:
 - [Automation Model](docs/automation-model.md)
 - [Agent Workflow Plan](docs/agent-workflow-plan.md)
 - [Architecture Plan](docs/architecture-plan.md)
+- [Sandbox Architecture](docs/sandbox-architecture.md)
 - [Commercialization Plan](docs/commercialization-plan.md)
 - [Implementation Roadmap](docs/implementation-roadmap.md)
 - [Self-Hosting](docs/self-hosting.md)

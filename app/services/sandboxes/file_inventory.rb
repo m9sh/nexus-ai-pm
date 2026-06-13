@@ -29,12 +29,8 @@ module Sandboxes
       @sandbox_root ||= Pathname.new(@sandbox_session.worktree_path.to_s).cleanpath
     end
 
-    def storage_root
-      @storage_root ||= Rails.root.join("storage", "runs").cleanpath
-    end
-
     def inside_storage_root?
-      sandbox_root.to_s.start_with?("#{storage_root}/")
+      Sandboxes::Engine.inside_storage_root?(sandbox_root)
     end
 
     def inventory(path)

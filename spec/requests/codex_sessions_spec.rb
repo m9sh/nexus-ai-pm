@@ -1,4 +1,5 @@
 require "rails_helper"
+require "webmock/rspec"
 
 RSpec.describe "Codex sessions", type: :request do
   include ActiveJob::TestHelper
@@ -17,15 +18,15 @@ RSpec.describe "Codex sessions", type: :request do
 
   it "lets workspace admins open and interact with a mock Codex session" do
     user = User.create!(name: "Owner", email: "owner-codex-sessions@example.com", password: "password123")
-    workspace = Workspace.create!(name: "Spec")
+    workspace = Workspace.create!(name: "Ideal Matter", slug: "ideal-matter")
     workspace.memberships.create!(user: user, role: "owner")
 
     post login_path, params: { email: user.email, password: "password123" }
     get codex_sessions_path
 
     expect(response).to have_http_status(:ok)
-    expect(response.body).to include("Codex sessions")
-    expect(response.body).to include("Oracle Codex CLI session")
+    expect(response.body).to include("AI sessions")
+    expect(response.body).to include("Workspace AI session")
 
     perform_enqueued_jobs do
       post codex_sessions_path,
@@ -56,9 +57,70 @@ RSpec.describe "Codex sessions", type: :request do
     expect(codex_session.codex_session_messages.last.reload).to have_attributes(status: "completed")
   end
 
+  it "lets customer admins open a BYOK model-profile session" do
+    stub_request(:post, "https://api.openai.com/v1/responses")
+      .with(headers: { "Authorization" => "Bearer sk-customer" })
+      .to_return(
+        status: 200,
+        headers: { "Content-Type" => "application/json" },
+        body: {
+          id: "resp_session_byok",
+          model: "gpt-4.1",
+          output_text: "BYOK session prepared the next implementation step.",
+          usage: { input_tokens: 10, output_tokens: 7, total_tokens: 17 }
+        }.to_json
+      )
+
+    user = User.create!(name: "Owner", email: "owner-byok-session@example.com", password: "password123")
+    workspace = Workspace.create!(name: "Customer")
+    workspace.memberships.create!(user: user, role: "owner")
+    profile = workspace.code_model_profiles.create!(
+      name: "OpenAI Production",
+      provider: "openai",
+      model: "gpt-4.1",
+      base_url: "https://api.openai.com/v1",
+      api_key: "sk-customer",
+      default_profile: true
+    )
+
+    post login_path, params: { email: user.email, password: "password123" }
+    get codex_sessions_path
+
+    expect(response).to have_http_status(:ok)
+    expect(response.body).to include("AI sessions")
+    expect(response.body).to include("OpenAI Production")
+
+    perform_enqueued_jobs do
+      post codex_sessions_path,
+        params: {
+          codex_session: {
+            title: "BYOK handoff",
+            objective: "Summarize the next implementation step.",
+            runtime: "model_profile",
+            code_model_profile_id: profile.id
+          }
+        }
+    end
+
+    codex_session = workspace.codex_sessions.last
+    expect(response).to redirect_to(codex_session_path(codex_session))
+    expect(codex_session.reload).to have_attributes(runtime: "model_profile", model: "gpt-4.1", status: "ready")
+    expect(codex_session.metadata).to include(
+      "model_profile" => true,
+      "code_model_profile_id" => profile.id,
+      "code_model_provider" => "openai"
+    )
+    expect(codex_session.codex_session_messages.first.response).to include("BYOK session prepared")
+    expect(codex_session.codex_session_messages.first.metadata).to include(
+      "runtime" => "model_profile",
+      "provider" => "openai",
+      "code_model_profile_id" => profile.id
+    )
+  end
+
   it "renders Codex CLI JSONL responses as readable session events" do
     user = User.create!(name: "Owner", email: "owner-codex-session-jsonl@example.com", password: "password123")
-    workspace = Workspace.create!(name: "Spec")
+    workspace = Workspace.create!(name: "Ideal Matter", slug: "ideal-matter")
     workspace.memberships.create!(user: user, role: "owner")
     codex_session = workspace.codex_sessions.create!(
       user: user,

@@ -11,7 +11,7 @@
     <% if message.response.present? %>
       <article class="codex-chat-bubble is-assistant <%= "is-danger" if message.failed? %>">
         <div class="codex-chat-bubble-head">
-          <span>Codex</span>
+          <span>AI session</span>
           <span><%= codex_session.runtime_label %> · <%= message.display_status %></span>
         </div>
         <div class="rich-markdown codex-chat-markdown">
@@ -31,10 +31,10 @@
     <% elsif message.pending? %>
       <article class="codex-chat-bubble is-assistant is-pending">
         <div class="codex-chat-bubble-head">
-          <span>Codex</span>
+          <span>AI session</span>
           <span><%= codex_session.runtime_label %> · <%= message.display_status %></span>
         </div>
-        <p>Codex is working.</p>
+        <p>AI session is working.</p>
       </article>
     <% end %>
   <% end %>
@@ -42,7 +42,7 @@
   <% if codex_session.last_error.present? %>
     <article class="codex-chat-bubble is-assistant is-danger">
       <div class="codex-chat-bubble-head">
-        <span>Codex</span>
+        <span>AI session</span>
         <span><%= codex_session.display_status %></span>
       </div>
       <p><%= codex_session.last_error %></p>

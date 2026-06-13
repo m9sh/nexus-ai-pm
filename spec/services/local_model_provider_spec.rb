@@ -25,7 +25,7 @@ RSpec.describe "Local model provider adapter" do
   end
 
   it "records deterministic output when live local model mode is not enabled" do
-    workspace = Workspace.create!(name: "Spec")
+    workspace = Workspace.create!(name: "Ideal Matter", slug: "ideal-matter")
     action = local_model_action(workspace, runtime_config: { "model" => "qwen2.5:0.5b" })
     run = local_model_run(workspace, action)
 
@@ -76,7 +76,7 @@ RSpec.describe "Local model provider adapter" do
         }.to_json
       )
 
-    workspace = Workspace.create!(name: "Spec")
+    workspace = Workspace.create!(name: "Ideal Matter", slug: "ideal-matter")
     action = local_model_action(workspace, provider: "ollama", runtime_config: { "mode" => "live" })
     run = local_model_run(workspace, action)
 
@@ -98,6 +98,58 @@ RSpec.describe "Local model provider adapter" do
     user_prompt = JSON.parse(captured_payload.dig("messages", 1, "content"))
     expect(user_prompt).to include("latest_user_request" => "Draft a safe sandbox implementation plan.")
     expect(run.run_artifacts.pluck(:name)).to include("agent-output.json", "agent-transcript.md", "local-model-response.json")
+  end
+
+  it "calls a customer BYOK OpenAI profile in live mode without internal runtime access" do
+    captured_payload = nil
+    stub_request(:post, "https://api.openai.com/v1/responses")
+      .with(headers: { "Authorization" => "Bearer sk-customer" }) do |request|
+        captured_payload = JSON.parse(request.body)
+        true
+      end
+      .to_return(
+        status: 200,
+        headers: { "Content-Type" => "application/json" },
+        body: {
+          id: "resp_customer_byok",
+          model: "gpt-4.1",
+          output_text: {
+            summary: "Customer OpenAI profile drafted the plan.",
+            status: "planned",
+            plan: "1. Keep the implementation inside the sandbox.",
+            next_steps: [ "Review the plan before coding." ],
+            changed_files_count: 0
+          }.to_json,
+          usage: { input_tokens: 12, output_tokens: 8, total_tokens: 20 }
+        }.to_json
+      )
+
+    workspace = Workspace.create!(name: "Customer")
+    workspace.code_model_profiles.create!(
+      name: "OpenAI Production",
+      provider: "openai",
+      model: "gpt-4.1",
+      base_url: "https://api.openai.com/v1",
+      api_key: "sk-customer",
+      default_profile: true
+    )
+    action = local_model_action(workspace, runtime_config: { "mode" => "live" })
+    run = local_model_run(workspace, action)
+
+    Pipelines::Runner.call(run)
+
+    output = run.action_run_steps.first.reload.output_json
+    expect(output).to include(
+      "summary" => "Customer OpenAI profile drafted the plan.",
+      "provider" => "openai",
+      "provider_mode" => "live",
+      "model" => "gpt-4.1",
+      "provider_response_id" => "resp_customer_byok",
+      "changed_files_count" => 0
+    )
+    expect(captured_payload).to include("model" => "gpt-4.1")
+    expect(captured_payload.dig("text", "format", "type")).to eq("json_schema")
+    expect(run.run_artifacts.pluck(:name)).to include("local-model-response.json")
   end
 
   it "passes follow-up notes to Qwen as the latest user request" do
@@ -133,7 +185,7 @@ RSpec.describe "Local model provider adapter" do
         }.to_json
       )
 
-    workspace = Workspace.create!(name: "Spec")
+    workspace = Workspace.create!(name: "Ideal Matter", slug: "ideal-matter")
     action = local_model_action(workspace, provider: "ollama", runtime_config: { "mode" => "live" })
     run = local_model_run(workspace, action)
     run.update!(
@@ -181,7 +233,7 @@ RSpec.describe "Local model provider adapter" do
         }.to_json
       )
 
-    workspace = Workspace.create!(name: "Spec")
+    workspace = Workspace.create!(name: "Ideal Matter", slug: "ideal-matter")
     action = local_model_action(workspace, provider: "ollama", runtime_config: { "mode" => "live" })
     run = local_model_run(workspace, action)
 
@@ -212,7 +264,7 @@ RSpec.describe "Local model provider adapter" do
         }.to_json
       )
 
-    workspace = Workspace.create!(name: "Spec")
+    workspace = Workspace.create!(name: "Ideal Matter", slug: "ideal-matter")
     action = local_model_action(workspace, provider: "ollama", runtime_config: { "mode" => "live" })
     run = local_model_run(workspace, action)
 
@@ -261,7 +313,7 @@ RSpec.describe "Local model provider adapter" do
         }.to_json
       )
 
-    workspace = Workspace.create!(name: "Spec")
+    workspace = Workspace.create!(name: "Ideal Matter", slug: "ideal-matter")
     previous_action = workspace.action_definitions.create!(
       key: "cloud-rails-code",
       name: "Cloud Rails Code",

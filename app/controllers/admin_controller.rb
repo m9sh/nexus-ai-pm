@@ -15,12 +15,16 @@ class AdminController < AuthenticatedController
   end
 
   def qwen
+    return redirect_to(settings_path(section: "models"), alert: AiAccess.model_access_message(current_workspace)) unless model_console_available?
+
     load_qwen_console
     @qwen_request = selected_qwen_request
     hydrate_qwen_form_from_request if @qwen_request
   end
 
   def ask_qwen
+    return redirect_to(settings_path(section: "models"), alert: AiAccess.model_access_message(current_workspace)) unless model_console_available?
+
     load_qwen_console
     @qwen_prompt = params[:prompt].to_s.strip
     @qwen_system_prompt = params[:system_prompt].to_s.strip.presence || default_qwen_system_prompt
@@ -55,7 +59,7 @@ class AdminController < AuthenticatedController
   private
 
   def load_qwen_console
-    @code_model_profiles = current_workspace.code_model_profiles.order(default_profile: :desc, provider: :asc, name: :asc)
+    @code_model_profiles = available_qwen_profiles
     @qwen_profile = selected_qwen_profile
     @qwen_profile_options = @code_model_profiles.map { |profile| [ "#{profile.name} - #{profile.display_provider} - #{profile.model}", profile.id ] }
     @qwen_runtime = @qwen_profile.provider
@@ -85,9 +89,19 @@ class AdminController < AuthenticatedController
 
   def selected_qwen_profile
     id = params[:code_model_profile_id].presence || params[:profile_id].presence
-    return current_workspace.code_model_profiles.find_by(id: id) || CodeModelProfile.ensure_default_for(current_workspace) if id.present?
+    profiles = available_qwen_profiles
+    return profiles.find { |profile| profile.id.to_s == id.to_s } || profiles.first if id.present?
 
-    CodeModelProfile.ensure_default_for(current_workspace)
+    profiles.first
+  end
+
+  def model_console_available?
+    selected_qwen_profile.present?
+  end
+
+  def available_qwen_profiles
+    CodeModelProfile.ensure_default_for(current_workspace) if AiAccess.private_model_runtime_allowed?(current_workspace)
+    AiAccess.runnable_code_model_profiles(current_workspace)
   end
 
   def selected_qwen_request

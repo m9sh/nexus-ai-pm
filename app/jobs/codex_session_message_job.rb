@@ -17,20 +17,11 @@ class CodexSessionMessageJob < ApplicationJob
       broadcast_session(session)
     end
 
-    message.update!(
-      status: "completed",
-      response: response.content,
-      metadata: message.metadata.merge(response.metadata || {}),
-      duration_ms: response.duration_ms,
-      finished_at: Time.current
-    )
-    session.update!(
-      status: "ready",
-      cloud_task_id: response.cloud_task_id.presence || session.cloud_task_id,
-      metadata: session.metadata.merge("last_runtime" => session.runtime, "last_duration_ms" => response.duration_ms),
-      finished_at: Time.current
-    )
-    broadcast_session(session)
+    if session.cloud_subscription? && response.cloud_task_id.present?
+      enqueue_cloud_poll(message, session, response)
+    else
+      finalize_completed(message, session, response)
+    end
   rescue CodexSdk::Runner::Error => e
     fail_session!(message, session, e.message)
   rescue StandardError => e
@@ -54,20 +45,40 @@ class CodexSessionMessageJob < ApplicationJob
     broadcast_session(session) if session
   end
 
-  def broadcast_session(session)
-    Turbo::StreamsChannel.broadcast_replace_to(
-      session.stream_key,
-      target: ActionView::RecordIdentifier.dom_id(session, :thread),
-      partial: "codex_sessions/thread",
-      locals: { codex_session: session }
+  def finalize_completed(message, session, response)
+    message.update!(
+      status: "completed",
+      response: response.content,
+      metadata: message.metadata.merge(response.metadata || {}),
+      duration_ms: response.duration_ms,
+      finished_at: Time.current
     )
-    return if session.pipeline_run_id.blank?
+    session.update!(
+      status: "ready",
+      cloud_task_id: response.cloud_task_id.presence || session.cloud_task_id,
+      metadata: session.metadata.merge("last_runtime" => session.runtime, "last_duration_ms" => response.duration_ms),
+      finished_at: Time.current
+    )
+    broadcast_session(session)
+  end
 
-    Turbo::StreamsChannel.broadcast_replace_to(
-      session.stream_key,
-      target: ActionView::RecordIdentifier.dom_id(session, :pipeline_thread),
-      partial: "pipeline_runs/codex_session_thread_item",
-      locals: { codex_session: session }
+  # Codex Cloud submission is asynchronous: keep the message/session "running",
+  # record the task id, and hand off to the poller to drive it to completion.
+  def enqueue_cloud_poll(message, session, response)
+    message.update!(
+      response: response.content,
+      metadata: message.metadata.merge(response.metadata || {}),
+      duration_ms: response.duration_ms
     )
+    session.update!(
+      cloud_task_id: response.cloud_task_id,
+      metadata: session.metadata.merge("last_runtime" => session.runtime, "cloud_state" => "submitted")
+    )
+    broadcast_session(session)
+    CodexCloudPollJob.set(wait: CodexCloud::Poller::INITIAL_POLL_WAIT).perform_later(session.id)
+  end
+
+  def broadcast_session(session)
+    session.broadcast_thread!
   end
 end

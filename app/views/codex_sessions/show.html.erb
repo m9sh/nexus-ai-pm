@@ -4,7 +4,7 @@
 <div class="ops-page">
   <header class="ops-hero">
     <div class="min-w-0">
-      <p class="app-eyebrow">Codex session</p>
+      <p class="app-eyebrow">AI session</p>
       <h1><%= @codex_session.title %></h1>
       <p><%= @codex_session.objective %></p>
       <div class="ops-summary" aria-label="Codex session summary">
@@ -36,10 +36,10 @@
         <%= form_with scope: :codex_session_message, url: message_codex_session_path(@codex_session), method: :post, class: "space-y-4" do |form| %>
           <div class="space-y-2">
             <%= form.label :content, "Instruction", class: "app-label" %>
-            <%= form.text_area :content, rows: 5, class: "app-textarea", required: true, placeholder: "Ask Codex to revise the plan, inspect a file, continue the implementation, or summarize the cloud task result..." %>
+            <%= form.text_area :content, rows: 5, class: "app-textarea", required: true, placeholder: "Ask the AI session to revise the plan, inspect a file, continue the implementation, or summarize the task result..." %>
           </div>
           <div class="flex justify-end">
-            <%= form.submit "Send to Codex", class: "app-btn app-btn-primary" %>
+            <%= form.submit "Send to AI", class: "app-btn app-btn-primary" %>
           </div>
         <% end %>
       </section>
@@ -56,6 +56,10 @@
         <dl class="ops-kv-list">
           <div><dt>Status</dt><dd><%= @codex_session.display_status %></dd></div>
           <div><dt>Runtime</dt><dd><%= @codex_session.runtime_label %></dd></div>
+          <% if @codex_session.code_model_profile.present? %>
+            <div><dt>Profile</dt><dd><%= @codex_session.code_model_profile.name %></dd></div>
+            <div><dt>Provider</dt><dd><%= @codex_session.code_model_profile.display_provider %></dd></div>
+          <% end %>
           <div><dt>Model</dt><dd><%= @codex_session.model %></dd></div>
           <div><dt>Cloud env</dt><dd class="break-all"><%= @codex_session.cloud_environment_id.presence || "Not used" %></dd></div>
           <div><dt>Task</dt><dd class="break-all"><%= @codex_session.cloud_task_id.presence || "Not submitted yet" %></dd></div>

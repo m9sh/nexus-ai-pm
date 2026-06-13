@@ -90,7 +90,7 @@ RSpec.describe "TypeScript sandbox fixture" do
     expect(step.output_json).to include("status" => "completed", "changed_files_count" => 2)
     expect(sandbox_path.join("src/generated-greeting.ts")).to exist
     expect(sandbox_path.join("CHANGELOG.xmode.md")).to exist
-    expect(run.run_artifacts.pluck(:name)).to include("output.json", "changed-files.json", "sandbox-diff.patch", "agent-report.md")
+    expect(run.run_artifacts.pluck(:name)).to include("output.json", "changed-files.json", "sandbox-diff.patch", "change-request-package.json")
     expect(run.change_request).to have_attributes(
       issue: issue,
       provider: "local",

@@ -276,7 +276,7 @@ end %>
               </div>
             <% end %>
           <% else %>
-            <p>No visual artifact captured yet. Ask Codex for a screenshot or browser check when UI changes are involved.</p>
+            <p>No visual artifact captured yet. Ask the AI session for a screenshot or browser check when UI changes are involved.</p>
           <% end %>
         </div>
       </article>
@@ -332,7 +332,7 @@ end %>
         <header>
           <div>
             <p class="app-eyebrow">Conversation</p>
-            <h2>Ask Codex or leave context</h2>
+            <h2>Ask AI or leave context</h2>
           </div>
           <span class="linear-count"><%= CodexSession.runtime_label(codex_chat_runtime) %></span>
         </header>
@@ -410,22 +410,22 @@ end %>
                 <%= form.text_area :content,
                       rows: 1,
                       class: "app-textarea codex-chat-input",
-                      placeholder: "Ask Codex to inspect, revise, screenshot, explain, or continue...",
+                      placeholder: "Ask AI to inspect, revise, screenshot, explain, or continue...",
                       data: {
                         run_chat_target: "input",
                         action: "input->run-chat#autosize keydown->run-chat#submitOnEnter"
                       } %>
                 <div class="codex-chat-composer-tools">
                   <span>Codex · <%= CodexSession.runtime_label(codex_chat_runtime) %> · <%= codex_chat_model %></span>
-                  <%= form.button class: "app-btn app-btn-primary", title: "Ask Codex", aria: { label: "Ask Codex" } do %>
+                  <%= form.button class: "app-btn app-btn-primary", title: "Ask AI", aria: { label: "Ask AI" } do %>
                     <%= lucide_icon("message-square", class_name: "app-icon") %>
-                    <span>Ask Codex</span>
+                    <span>Ask AI</span>
                   <% end %>
                 </div>
               </div>
             <% end %>
           <% else %>
-            <p class="run-review-empty">Codex chat requires code action access.</p>
+            <p class="run-review-empty">AI chat requires code action access.</p>
           <% end %>
           <% if @can_cancel %>
             <%= button_to cancel_pipeline_run_path(@run), method: :post, class: "app-btn app-btn-danger" do %>

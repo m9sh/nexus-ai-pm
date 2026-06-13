@@ -10,7 +10,7 @@ RSpec.describe "Operational shell", type: :request do
     get app_path
     expect(response.body).to include("Command Center")
     expect(response.body).to include("Review decisions, follow active work, and open the next useful surface.")
-    expect(response.body).to include("Run the core loop")
+    expect(response.body).to include("Run a deterministic core loop")
     expect(response.body).to include("Open automation")
     expect(response.body).to include("Run demo agent")
     expect(response.body).not_to include("View pipelines")

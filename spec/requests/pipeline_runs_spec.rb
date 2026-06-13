@@ -64,7 +64,7 @@ RSpec.describe "Pipeline run detail", type: :request do
 
   it "renders Codex CLI JSONL responses as readable pipeline chat events" do
     user = User.create!(name: "Owner", email: "owner-pipeline-codex-jsonl@example.com", password: "password123")
-    workspace = Workspace.create!(name: "Spec")
+    workspace = Workspace.create!(name: "Ideal Matter", slug: "ideal-matter")
     workspace.memberships.create!(user: user, role: "owner")
     pipeline = workspace.pipeline_definitions.create!(key: "codex-jsonl", name: "Codex JSONL")
     run = workspace.pipeline_runs.create!(pipeline_definition: pipeline, trigger: "manual", status: "running")
@@ -405,17 +405,18 @@ RSpec.describe "Pipeline run detail", type: :request do
     expect(run.sandbox_commands.last).to have_attributes(status: "completed", stdout: "terminal")
   end
 
-  it "lets code-action users communicate with Codex from a pipeline run" do
+  it "lets code-action users communicate with AI from a pipeline run" do
     original_adapter = ActiveJob::Base.queue_adapter
     ActiveJob::Base.queue_adapter = :test
     clear_enqueued_jobs
     clear_performed_jobs
 
     allow(CodexSession).to receive(:default_runtime).and_return("mock")
+    allow(CodexSession).to receive(:default_runtime_for).and_return("mock")
     allow(CodexSession).to receive(:default_model).with("mock").and_return("codex-mock")
 
     user = User.create!(name: "Developer", email: "developer-run-codex@example.com", password: "password123")
-    workspace = Workspace.create!(name: "Spec")
+    workspace = Workspace.create!(name: "Ideal Matter", slug: "ideal-matter")
     team = workspace.teams.create!(name: "Engineering", key: "eng")
     workspace.memberships.create!(user: user, team: team, role: "member")
     pipeline = workspace.pipeline_definitions.create!(key: "cli-agent", name: "CLI Agent Run")
@@ -447,8 +448,8 @@ RSpec.describe "Pipeline run detail", type: :request do
     get pipeline_run_path(run)
 
     expect(response).to have_http_status(:ok)
-    expect(response.body).to include("Ask Codex to inspect, revise, screenshot, explain, or continue")
-    expect(response.body).to include("Ask Codex")
+    expect(response.body).to include("Ask AI to inspect, revise, screenshot, explain, or continue")
+    expect(response.body).to include("Ask AI")
     expect(response.body).to include("Run chat")
     expect(response.body).to include("Summarize the next implementation step.")
     expect(response.body).to include("Codex mock session accepted")
@@ -468,7 +469,7 @@ RSpec.describe "Pipeline run detail", type: :request do
     post login_path, params: { email: user.email, password: "password123" }
     get pipeline_run_path(run)
 
-    expect(response.body).to include("Codex chat requires code action access.")
+    expect(response.body).to include("AI chat requires code action access.")
 
     post pipeline_run_codex_messages_path(run), params: { content: "Try to run Codex." }
 

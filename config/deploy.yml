@@ -69,6 +69,34 @@ env:
     CODEX_DOCKER_CPUS: "2"
     CODEX_DOCKER_MEMORY: "4g"
     CODEX_DOCKER_PIDS_LIMIT: "512"
+    CLAUDE_CONFIG_DIR: "/home/rails/.claude"
+    CLAUDE_SDK_RUNTIME: "claude_docker_cli"
+    CLAUDE_CLI_MODEL: "claude-opus-4-8"
+    CLAUDE_DOCKER_IMAGE: "ghcr.io/veas-org/xmode:latest"
+    CLAUDE_DOCKER_STORAGE_VOLUME: "xmode_storage"
+    CLAUDE_DOCKER_AUTH_VOLUME: "xmode_claude"
+    CLAUDE_DOCKER_CPUS: "2"
+    CLAUDE_DOCKER_MEMORY: "4g"
+    CLAUDE_DOCKER_PIDS_LIMIT: "512"
+    # Unified sandbox engine (Sandboxes::Engine). The engine reads XMODE_SANDBOX_* and
+    # falls back to the CODEX_DOCKER_* values above; these are the canonical names.
+    # In prod the storage volume makes docker sandboxes mount xmode_storage (the daemon
+    # cannot resolve a bind path that only exists inside the job container's volume).
+    XMODE_SANDBOX_STORAGE_VOLUME: "xmode_storage"
+    XMODE_SANDBOX_CPUS: "2"
+    XMODE_SANDBOX_MEMORY: "4g"
+    XMODE_SANDBOX_PIDS: "512"
+    XMODE_SANDBOX_NETWORK: "bridge"
+    # Set XMODE_SANDBOX_ENGINE=docker (or XMODE_SANDBOX_DOCKER_HOST) to run the default
+    # cloud_worker runner_mode in real, resource-bounded, hardened containers instead of
+    # on the job host. Enable after verifying docker.sock access and base-image pulls.
+    # XMODE_SANDBOX_ENGINE: "docker"
+    # Opt-in read-only root fs (breaks workloads that write outside the workspace/tmp):
+    # XMODE_SANDBOX_READONLY_ROOT: "1"
+    # Per-project warm checkouts (git worktree off a persistent checkout vs clone-per-run):
+    # XMODE_PROJECT_MACHINES: "1"
+    # Override the Codex Cloud status retrieval command if the CLI surface differs:
+    # CODEX_CLOUD_STATUS_COMMAND: "codex cloud status %{task_id} --json --env %{env}"
   secret:
     - RAILS_MASTER_KEY
     - POSTGRES_PASSWORD
@@ -82,10 +110,15 @@ env:
     - ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY
     - ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY
     - ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT
+    # Uncomment to enable the Claude Code runtimes (set in .kamal/secrets).
+    # BYOK uses ANTHROPIC_API_KEY; subscription auth uses CLAUDE_CODE_OAUTH_TOKEN.
+    # - ANTHROPIC_API_KEY
+    # - CLAUDE_CODE_OAUTH_TOKEN
 
 volumes:
   - "xmode_storage:/rails/storage"
   - "xmode_codex:/home/rails/.codex"
+  - "xmode_claude:/home/rails/.claude"
 
 accessories:
   postgres:

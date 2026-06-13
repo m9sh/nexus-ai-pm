@@ -606,7 +606,7 @@ module Catalog
           command: "Update Ruby dependencies safely. If Gemfile.lock exists, run bundle update --patch. If Gemfile.lock is missing, create it with bundle lock, then run bundle update --patch. Verify the Rails environment or tests, and summarize changed files."
         }
       when "verify-typescript-sandbox"
-        { command: "npm install --no-audit --no-fund && npm run verify && npm run xmode:agent-change -- Bender" }
+        { command: "node scripts/mock-agent-change.mjs Bender" }
       when "verify-ruby-rails-sandbox"
         { command: "ruby scripts/xmode_hello_world.rb \"Print Hello World in README\"" }
       when "cloud-rails-code"

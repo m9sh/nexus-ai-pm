@@ -130,6 +130,48 @@ RSpec.describe "Provider-backed Change Requests" do
     end
   end
 
+  it "keeps a provider-backed Change Request draft when remote branch push fails" do
+    with_source_repository do |repo_path|
+      pr_stub = stub_request(:post, "https://api.github.com/repos/acme/fixture/pulls")
+      allow(ChangeRequests::RemoteBranchPackager).to receive(:call) do |change_request, _step, repository:, token:|
+        expect(repository.full_name).to eq("acme/fixture")
+        expect(token).to eq("gh-token")
+        {
+          "branch_status" => "created",
+          "branch_name" => change_request.branch_name,
+          "commit_sha" => "a" * 40,
+          "provider_branch_pushed" => false,
+          "provider_branch_push_status" => "failed",
+          "provider_status" => "branch_push_failed",
+          "provider_error" => "GitHub branch push failed with 403: Resource not accessible by integration",
+          "changed_files" => [ { "status" => "M", "path" => "generated.txt" } ]
+        }
+      end
+
+      run = run_code_changing_pipeline(
+        provider: "github",
+        token: "gh-token",
+        repo_path: repo_path,
+        repository_name: "acme/fixture"
+      )
+
+      change_request = run.reload.change_request
+      expect(pr_stub).not_to have_been_requested
+      expect(change_request).to have_attributes(
+        provider: "github",
+        external_id: nil,
+        status: "draft"
+      )
+      expect(change_request.checks).to include(
+        "branch_status" => "created",
+        "provider_branch_pushed" => false,
+        "provider_branch_push_status" => "failed",
+        "provider_status" => "branch_push_failed",
+        "provider_error" => include("Resource not accessible by integration")
+      )
+    end
+  end
+
   it "pushes a branch and creates a GitLab merge request when credentials exist" do
     with_source_repository do |repo_path|
       stub = stub_request(:post, "https://gitlab.com/api/v4/projects/acme%2Ffixture/merge_requests")
@@ -229,6 +271,8 @@ RSpec.describe "Provider-backed Change Requests" do
       issue: issue,
       trigger: "manual"
     )
+    action.update!(defaults: { "command" => "printf generated-#{run.id} > generated.txt" })
+    FileUtils.rm_rf(Rails.root.join("storage", "runs", run.id.to_s))
 
     Pipelines::Runner.call(run)
     run

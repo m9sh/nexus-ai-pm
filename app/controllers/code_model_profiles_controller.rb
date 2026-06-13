@@ -1,5 +1,6 @@
 class CodeModelProfilesController < AuthenticatedController
   before_action -> { require_permission!("manage_integrations") }
+  before_action :require_model_profile_access!
   before_action :set_profile, only: %i[update destroy make_default]
 
   def create
@@ -42,6 +43,12 @@ class CodeModelProfilesController < AuthenticatedController
   end
 
   private
+
+  def require_model_profile_access!
+    return if AiAccess.model_profiles_allowed?(current_workspace)
+
+    redirect_to settings_path(section: "models"), alert: AiAccess.model_access_message(current_workspace)
+  end
 
   def set_profile
     @profile = current_workspace.code_model_profiles.find(params[:id])

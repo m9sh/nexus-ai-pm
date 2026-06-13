@@ -1,15 +1,15 @@
-<% content_for :page_title, "Codex Sessions" %>
+<% content_for :page_title, "AI Sessions" %>
 
 <div class="ops-page">
   <header class="ops-hero">
     <div class="min-w-0">
       <p class="app-eyebrow">Workspace models</p>
-      <h1>Codex sessions</h1>
-      <p>Open a durable xmode session that runs authenticated Codex CLI on the Oracle worker, with Codex Cloud still available as an optional runtime.</p>
-      <div class="ops-summary" aria-label="Codex runtime summary">
+      <h1>AI sessions</h1>
+      <p>Open a durable workspace session backed by a runnable model profile or the internal Codex runtime.</p>
+      <div class="ops-summary" aria-label="AI runtime summary">
         <span><strong><%= @codex_sessions.count %></strong> recent sessions</span>
-        <span><strong><%= ENV["CODEX_CLOUD_ENV_ID"].present? ? "configured" : "optional" %></strong> cloud env</span>
-        <span><strong><%= CodexSession.default_runtime %></strong> default runtime</span>
+        <span><strong><%= pluralize(@code_model_profiles.size, "profile") %></strong> runnable</span>
+        <span><strong><%= CodexSession.default_runtime_for(current_workspace).tr("_", " ") %></strong> default runtime</span>
       </div>
     </div>
     <div class="flex flex-wrap gap-2">
@@ -24,7 +24,7 @@
         <div class="ops-section-head">
           <div>
             <p class="app-eyebrow">Open session</p>
-            <h2>Oracle Codex CLI session</h2>
+            <h2>Workspace AI session</h2>
           </div>
         </div>
 
@@ -33,9 +33,13 @@
             <div><%= form.label :title, class: "app-label" %><%= form.text_field :title, class: "app-input", placeholder: "Implement issue in sandbox" %></div>
             <div>
               <%= form.label :runtime, class: "app-label" %>
-              <%= form.select :runtime, CodexSession::RUNTIMES.map { |runtime| [ CodexSession.runtime_label(runtime), runtime ] }, {}, class: "app-input" %>
+              <%= form.select :runtime, @runtime_options, {}, class: "app-input" %>
             </div>
-            <div><%= form.label :model, class: "app-label" %><%= form.text_field :model, class: "app-input", placeholder: CodexSession.default_model("local_cli") %></div>
+            <div>
+              <%= form.label :code_model_profile_id, "Model profile", class: "app-label" %>
+              <%= form.select :code_model_profile_id, @code_model_profiles.map { |profile| [ "#{profile.name} - #{profile.display_provider} - #{profile.model}", profile.id ] }, { include_blank: @code_model_profiles.any? ? false : "No runnable profiles" }, class: "app-input" %>
+            </div>
+            <div><%= form.label :model, class: "app-label" %><%= form.text_field :model, class: "app-input", placeholder: CodexSession.default_model_for(current_workspace, CodexSession.default_runtime_for(current_workspace)) %></div>
             <div><%= form.label :cloud_environment_id, "Cloud environment", class: "app-label" %><%= form.text_field :cloud_environment_id, class: "app-input", placeholder: "Only for Codex Cloud mode" %></div>
             <div><%= form.label :branch, class: "app-label" %><%= form.text_field :branch, class: "app-input", placeholder: "codex/session-branch" %></div>
             <div><%= form.label :working_directory, class: "app-label" %><%= form.text_field :working_directory, class: "app-input", placeholder: CodexSession.default_working_directory %></div>
@@ -51,12 +55,12 @@
 
           <div class="space-y-2">
             <%= form.label :objective, class: "app-label" %>
-            <%= form.text_area :objective, rows: 7, class: "app-textarea", required: true, placeholder: "Describe what Codex should do in the Oracle sandbox. Include repository, branch policy, expected evidence, and what should be reviewed." %>
+            <%= form.text_area :objective, rows: 7, class: "app-textarea", required: true, placeholder: "Describe what the AI session should do. Include repository, branch policy, expected evidence, and what should be reviewed." %>
           </div>
 
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <p class="record-point-meta">Docker CLI mode runs Codex inside an isolated worker container and stores the transcript. Codex Cloud mode is available when a cloud environment id is supplied.</p>
-            <%= form.submit "Open Codex session", class: "app-btn app-btn-primary" %>
+            <p class="record-point-meta">Model profile mode uses the selected runnable profile. Codex CLI and Cloud modes are shown only for internal runtime access.</p>
+            <%= form.submit "Open AI session", class: "app-btn app-btn-primary" %>
           </div>
         <% end %>
       </section>
@@ -85,7 +89,7 @@
             <% end %>
           <% end %>
           <% if @codex_sessions.empty? %>
-            <p class="linear-empty px-0 py-5 text-left">No Codex sessions yet.</p>
+            <p class="linear-empty px-0 py-5 text-left">No AI sessions yet.</p>
           <% end %>
         </div>
       </section>

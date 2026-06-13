@@ -30,8 +30,6 @@ module ChangeRequests
 
       checkout_branch!(sandbox_root)
       commit_sha = commit_changes!(sandbox_root)
-      push_branch!(sandbox_root)
-
       package = {
         "branch_status" => "created",
         "branch_name" => @change_request.branch_name,
@@ -39,9 +37,28 @@ module ChangeRequests
         "sandbox_session_id" => sandbox.id,
         "sandbox_step_id" => sandbox.action_run_step_id,
         "sandbox_worktree_path" => sandbox.worktree_path,
-        "provider_branch_pushed" => true,
+        "provider_branch_pushed" => false,
+        "provider_branch_push_status" => "pending",
         "changed_files" => changed_files
       }
+
+      begin
+        push_branch!(sandbox_root)
+      rescue => e
+        failed_package = package.merge(
+          "provider_status" => "branch_push_failed",
+          "provider_branch_push_status" => "failed",
+          "provider_error" => e.message
+        )
+        write_package_artifact(failed_package)
+        @run.append_log("Remote review branch push failed: #{e.message}", level: "error", step: @step)
+        return failed_package
+      end
+
+      package = package.merge(
+        "provider_branch_pushed" => true,
+        "provider_branch_push_status" => "pushed"
+      )
       write_package_artifact(package)
       @run.append_log("Remote review branch pushed: #{@change_request.branch_name}", step: @step)
       package
@@ -169,10 +186,14 @@ module ChangeRequests
     end
 
     def system!(*command, chdir:)
-      return if system(*command, chdir: chdir, out: File::NULL, err: File::NULL)
+      env = command.first.is_a?(Hash) ? command.shift : {}
+      stdout, stderr, status = Open3.capture3(env, *command, chdir: chdir)
+      return if status.success?
 
-      display = command.first.is_a?(Hash) ? command.drop(1) : command
-      raise "Command failed: #{display.join(' ')}"
+      detail = [ stderr.presence, stdout.presence ].compact.join("\n").strip
+      message = "Command failed: #{command.join(' ')}"
+      message = "#{message}: #{detail}" if detail.present?
+      raise message
     end
   end
 end

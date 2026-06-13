@@ -1,6 +1,7 @@
 class PipelineCodexMessagesController < AuthenticatedController
   before_action -> { require_permission!("run_code_actions") }
   before_action :set_run
+  before_action :require_codex_runtime_access!
 
   def create
     content = params[:content].to_s.strip
@@ -13,27 +14,38 @@ class PipelineCodexMessagesController < AuthenticatedController
     CodexSdk::Session.interact!(codex_session, content: content, user: current_user)
     audit_message!(codex_session)
 
-    redirect_to pipeline_run_path(@run), notice: "Message sent to Codex."
+    redirect_to pipeline_run_path(@run), notice: "Message sent to AI session."
   rescue ActiveRecord::RecordInvalid => e
     redirect_to pipeline_run_path(@run), alert: e.record.errors.full_messages.to_sentence
+  rescue CodexSdk::Runner::Error => e
+    redirect_to pipeline_run_path(@run), alert: e.message
   end
 
   private
+
+  def require_codex_runtime_access!
+    return if AiAccess.codex_sessions_allowed?(current_workspace)
+
+    redirect_to pipeline_run_path(@run), alert: AiAccess.model_access_message(current_workspace)
+  end
 
   def set_run
     @run = current_workspace.pipeline_runs.find(params[:pipeline_run_id])
   end
 
   def build_codex_session!
-    runtime = CodexSession.default_runtime
+    CodeModelProfile.ensure_default_for(current_workspace) if AiAccess.private_model_runtime_allowed?(current_workspace)
+    runtime = CodexSession.default_runtime_for(current_workspace)
+    profile = runtime == CodexSession::MODEL_PROFILE_RUNTIME ? AiAccess.runnable_code_model_profiles(current_workspace).first : nil
     @run.codex_sessions.create!(
       workspace: current_workspace,
       user: current_user,
       project: @run.project,
-      title: "Run ##{@run.id} Codex chat",
+      title: "Run ##{@run.id} AI chat",
       objective: session_objective,
       runtime: runtime,
-      model: CodexSession.default_model(runtime),
+      code_model_profile_id: profile&.id,
+      model: CodexSession.default_model_for(current_workspace, runtime, profile: profile),
       cloud_environment_id: ENV["CODEX_CLOUD_ENV_ID"].presence,
       branch: ENV["CODEX_CLOUD_BRANCH"].presence,
       working_directory: CodexSession.default_working_directory,
@@ -43,7 +55,10 @@ class PipelineCodexMessagesController < AuthenticatedController
         "source" => "pipeline_run_chat",
         "pipeline_run_id" => @run.id,
         "interactive_chat" => true,
-        "codex_cli" => runtime.in?(%w[local_cli docker_cli]),
+        "model_profile" => runtime == CodexSession::MODEL_PROFILE_RUNTIME,
+        "code_model_profile_id" => profile&.id,
+        "code_model_provider" => profile&.provider,
+        "codex_cli" => runtime.in?(CodexSession::CODEX_RUNTIMES),
         "docker_cli" => runtime == "docker_cli",
         "cloud_cli" => runtime == "cloud_subscription"
       }.compact
@@ -52,8 +67,8 @@ class PipelineCodexMessagesController < AuthenticatedController
 
   def session_objective
     [
-      "You are Codex attached to pipeline run ##{@run.id}.",
-      "Work as the development agent for this run: answer conversationally, inspect the real project context when needed, and make code changes through the configured Codex runtime when asked.",
+      "You are the workspace AI assistant attached to pipeline run ##{@run.id}.",
+      "Work as the development agent for this run: answer conversationally, inspect the real project context when needed, and make code changes through the configured AI runtime when asked.",
       "Pipeline: #{@run.pipeline_definition&.name || "Pipeline run"}",
       "Status: #{@run.display_status}",
       ("Project: #{@run.project.title}" if @run.project),

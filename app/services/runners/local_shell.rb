@@ -122,8 +122,10 @@ module Runners
     def prepare_repository
       repo_url = @run.project&.repository_url.presence
       if repo_url
-        if sandbox_dir.join(".git").directory?
+        if reusable_repository_worktree?(repo_url)
           @run.append_log("Reusing repository sandbox worktree", step: @step)
+        elsif Sandboxes::ProjectMachine.enabled? && @run.project
+          prepare_repository_from_machine(repo_url)
         else
           reset_sandbox_dir!
           cloned = system("git", "clone", "--depth", "1", repo_url, sandbox_dir.to_s, out: File::NULL, err: File::NULL)
@@ -135,6 +137,34 @@ module Runners
         sandbox_dir.join("README.md").write("xmode run #{@run.id} sandbox\n")
         @run.append_log("No repository URL configured; using empty sandbox", step: @step)
       end
+    end
+
+    def prepare_repository_from_machine(repo_url)
+      machine = Sandboxes::ProjectMachine.for(workspace: @run.workspace, project: @run.project)
+      machine.ensure_checkout!(repo_url: repo_url)
+      machine.add_worktree!(target_path: sandbox_dir)
+      @run.append_log("Prepared run worktree from the warm project machine", step: @step)
+    end
+
+    def reusable_repository_worktree?(repo_url)
+      sandbox_dir.join(".git").exist? &&
+        previous_sandbox_session_for_worktree? &&
+        repository_origin_url == repo_url.to_s
+    end
+
+    def previous_sandbox_session_for_worktree?
+      @run.sandbox_sessions
+        .where.not(action_run_step_id: @step.id)
+        .exists?(worktree_path: sandbox_dir.to_s)
+    end
+
+    def repository_origin_url
+      require "open3"
+
+      output, status = Open3.capture2("git", "remote", "get-url", "origin", chdir: sandbox_dir.to_s)
+      return unless status.success?
+
+      output.strip.presence
     end
 
     def prepare_agent_instruction!(command)
@@ -152,15 +182,21 @@ module Runners
 
       sandbox_session.update!(
         metadata: sandbox_session.metadata.merge(
-          {
-            "agent_model" => configured_agent_model,
-            "agent_instruction_path" => ".xmode/plan.md",
-            "agent_instruction_artifact" => "agent-instruction.md",
-            "agent_command_template" => agent_command_template
-          }.compact
+          agent_instruction_metadata
         )
       )
       @run.append_log("Agent instruction prepared from the approved model plan", step: @step)
+    end
+
+    def agent_instruction_metadata
+      metadata = {
+        "agent_instruction_path" => ".xmode/plan.md",
+        "agent_instruction_artifact" => "agent-instruction.md",
+        "agent_command_template" => agent_command_template
+      }.compact
+      return metadata if @run.workspace.demo?
+
+      metadata.merge("agent_model" => configured_agent_model)
     end
 
     def agent_instruction_enabled?
@@ -189,9 +225,18 @@ module Runners
 
         - Run inside this cloud sandbox worktree only.
         - Do not mutate the user's local checkout.
+        - Do not push to GitHub/GitLab or create provider Pull Requests from the sandbox unless explicit provider credentials are available.
         - Capture stdout, stderr, changed files, and diff evidence.
-        - Package code-changing output into a new Change Request.
+        - Leave code-changing output as local branch, commit, changed-file evidence, and patch artifacts so xmode can package the reviewed Change Request.
 
+        #{agent_model_section}
+      MARKDOWN
+    end
+
+    def agent_model_section
+      return "## Demo Mode\n\n- Model access disabled; this instruction is deterministic demo evidence." if @run.workspace.demo?
+
+      <<~MARKDOWN
         ## Model
 
         - Model: #{configured_agent_model}
@@ -261,11 +306,9 @@ module Runners
     end
 
     def reset_sandbox_dir!
-      storage_root = Rails.root.join("storage", "runs").cleanpath
-      clean_sandbox_dir = sandbox_dir.cleanpath
-      raise "Refusing to reset sandbox outside storage" unless clean_sandbox_dir.to_s.start_with?("#{storage_root}/")
+      raise "Refusing to reset sandbox outside storage" unless Sandboxes::Engine.inside_storage_root?(sandbox_dir)
 
-      FileUtils.rm_rf(clean_sandbox_dir)
+      FileUtils.rm_rf(sandbox_dir.cleanpath)
     end
 
     def real_sandbox_in_demo?
@@ -338,12 +381,15 @@ module Runners
     end
 
     def execute_command(command)
-      return execute_in_docker(command) if execution_environment.docker?
-
-      @run.append_log("Cloud worker executing inside the hosted xmode worker container", step: @step) if execution_environment.cloud_worker?
-      Bundler.with_unbundled_env do
-        Open3.capture3(command, chdir: sandbox_dir.to_s)
-      end
+      Sandboxes::Engine.for(execution_environment).exec(
+        command: command,
+        worktree_path: sandbox_dir,
+        unbundle: true,
+        log_cloud_worker: true,
+        on_docker_missing: :raise,
+        run: @run,
+        step: @step
+      )
     end
 
     def extract_provider_usage(*streams)
@@ -381,25 +427,6 @@ module Runners
         output_tokens completion_tokens eval_count output_token_count
         total_tokens total_token_count cached_tokens cached_input_tokens input_cached_tokens total_duration
       ]
-    end
-
-    def execute_in_docker(command)
-      @run.append_log("Docker image: #{execution_environment.docker_image}", step: @step)
-      Open3.capture3(
-        "docker",
-        "run",
-        "--rm",
-        "-v",
-        "#{sandbox_dir}:/workspace",
-        "-w",
-        "/workspace",
-        execution_environment.docker_image,
-        "sh",
-        "-s",
-        stdin_data: command
-      )
-    rescue Errno::ENOENT
-      raise "Docker runner selected but docker is not available on this host"
     end
 
     def sandbox_label

@@ -16,6 +16,7 @@ class SandboxSession < ApplicationRecord
   validates :status, inclusion: { in: STATUSES }
 
   scope :open, -> { where(status: OPEN_STATUSES) }
+  scope :not_expired, -> { where("expires_at IS NULL OR expires_at > ?", Time.current) }
   scope :recent, -> { order(created_at: :desc) }
   scope :owned_by, ->(user) { joins(:pipeline_run).where(pipeline_runs: { user_id: user&.id }) }
 
@@ -26,8 +27,9 @@ class SandboxSession < ApplicationRecord
   end
 
   def self.open_usage_for(workspace:, user:)
-    open_run_ids = workspace.sandbox_sessions.open.owned_by(user).select(:pipeline_run_id)
-    open_count = workspace.sandbox_sessions.open.owned_by(user).count
+    live_sessions = workspace.sandbox_sessions.open.not_expired.owned_by(user)
+    open_run_ids = live_sessions.select(:pipeline_run_id)
+    open_count = live_sessions.count
     pending_count = workspace.pipeline_runs
       .where(user: user, trigger: "sandbox", status: ACTIVE_RUN_STATUSES)
       .where.not(id: open_run_ids)
@@ -57,5 +59,6 @@ class SandboxSession < ApplicationRecord
         "stopped_by_user_id" => user&.id
       ).compact
     )
+    Sandboxes::Reaper.cleanup(self)
   end
 end

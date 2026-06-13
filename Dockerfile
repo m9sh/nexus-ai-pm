@@ -16,7 +16,13 @@ WORKDIR /rails
 
 # Install base packages and small CLI helpers that coding agents commonly use.
 RUN apt-get update -qq && \
-    apt-get install --no-install-recommends -y curl docker-cli file git jq less libjemalloc2 libvips patch procps ripgrep sqlite3 unzip && \
+    apt-get install --no-install-recommends -y ca-certificates curl docker-cli file git jq less libjemalloc2 libvips patch procps ripgrep sqlite3 unzip && \
+    mkdir -p /etc/apt/keyrings && \
+    curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli-archive-keyring.gpg && \
+    chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg && \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list && \
+    apt-get update -qq && \
+    apt-get install --no-install-recommends -y gh && \
     rm -rf /var/lib/apt/lists /var/cache/apt/archives
 
 # Install the standalone Codex CLI for subscription-backed Codex Cloud sessions.
@@ -26,11 +32,22 @@ RUN mkdir -p /usr/local/share/codex && \
     CODEX_NON_INTERACTIVE=1 CODEX_INSTALL_DIR=/usr/local/bin CODEX_HOME=/usr/local/share/codex \
     sh -c "$(curl -fsSL https://chatgpt.com/codex/install.sh)"
 
+# Install Node.js (Claude Code CLI runtime) and the Claude Code CLI itself for
+# Claude-backed agentic sessions (claude_cli / claude_docker_cli). npm installs
+# `claude` onto PATH for every user; auth is supplied at runtime via
+# ANTHROPIC_API_KEY (BYOK) or a mounted credentials volume (subscription OAuth).
+RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && \
+    apt-get install --no-install-recommends -y nodejs && \
+    npm install -g @anthropic-ai/claude-code && \
+    npm cache clean --force && \
+    rm -rf /var/lib/apt/lists /var/cache/apt/archives
+
 # Set production environment
 ENV RAILS_ENV="production" \
     BUNDLE_DEPLOYMENT="1" \
     BUNDLE_PATH="/usr/local/bundle" \
     CODEX_HOME="/home/rails/.codex" \
+    CLAUDE_CONFIG_DIR="/home/rails/.claude" \
     BUNDLE_WITHOUT="development"
 
 # Throw-away build stage to reduce size of final image
@@ -70,8 +87,8 @@ COPY --from=build /rails /rails
 # Run and own only the runtime files as a non-root user for security
 RUN groupadd --system --gid 1000 rails && \
     useradd rails --uid 1000 --gid 1000 --create-home --shell /bin/bash && \
-    mkdir -p /home/rails/.codex && \
-    chown -R rails:rails db log storage tmp /home/rails/.codex
+    mkdir -p /home/rails/.codex /home/rails/.claude && \
+    chown -R rails:rails db log storage tmp /home/rails/.codex /home/rails/.claude
 USER 1000:1000
 
 # Entrypoint prepares the database.

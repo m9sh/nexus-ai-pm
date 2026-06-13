@@ -413,20 +413,25 @@
           <h2>Code model routing</h2>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <span class="linear-count"><%= @default_code_model_profile.display_provider %></span>
+          <span class="linear-count"><%= @model_access_label %></span>
           <% if permitted?(:manage_workspace) %>
-            <%= link_to "Model console", qwen_admin_path, class: "app-btn app-btn-muted" %>
-            <%= link_to "Codex sessions", codex_sessions_path, class: "app-btn app-btn-muted" %>
+            <% if @model_console_available %>
+              <%= link_to "Model console", qwen_admin_path, class: "app-btn app-btn-muted" %>
+            <% end %>
+            <% if @codex_sessions_allowed %>
+              <%= link_to "AI sessions", codex_sessions_path, class: "app-btn app-btn-muted" %>
+            <% end %>
           <% end %>
         </div>
       </div>
       <div class="settings-mini-stats">
-        <span><strong><%= @default_code_model_profile.name %></strong> default</span>
+        <span><strong><%= @default_code_model_profile&.name || "No default" %></strong> default</span>
         <span><strong><%= @local_model_name %></strong> model</span>
-        <span><strong><%= @default_code_model_profile.credential_label %></strong> credentials</span>
-        <span><strong><%= @codex_session_count %></strong> Codex sessions</span>
-        <span><strong><%= @local_model_timeout %>s</strong> timeout</span>
+        <span><strong><%= @default_code_model_profile&.credential_label || @model_access_label %></strong> credentials</span>
+        <span><strong><%= @codex_session_count %></strong> AI sessions</span>
+        <span><strong><%= @local_model_timeout.positive? ? "#{@local_model_timeout}s" : "not configured" %></strong> timeout</span>
       </div>
+      <p class="record-point-meta mt-3"><%= @model_access_message %></p>
       <div class="settings-overview-grid">
         <section>
           <h3>Default profile</h3>
@@ -448,7 +453,7 @@
             <article class="settings-list-row">
               <span class="record-point-main">
                 <span class="record-point-title">BYOK boundary</span>
-                <span class="record-point-meta"><span>OpenAI and Anthropic profiles use encrypted workspace keys or server-side env fallback. Keys are never copied into run snapshots.</span></span>
+                <span class="record-point-meta"><span>Customer workspaces use OpenAI or Anthropic profiles with encrypted workspace keys. Keys are never copied into run snapshots.</span></span>
               </span>
             </article>
             <article class="settings-list-row">
@@ -459,8 +464,8 @@
             </article>
             <article class="settings-list-row">
               <span class="record-point-main">
-                <span class="record-point-title">Oracle Codex CLI sessions</span>
-                <span class="record-point-meta"><span>Run authenticated Codex CLI on the Oracle worker, while xmode stores session transcript, sandbox evidence, branch, and review output.</span></span>
+                <span class="record-point-title">AI sessions</span>
+                <span class="record-point-meta"><span>Workspace sessions use runnable model profiles by default; internal Codex CLI modes remain available to Ideal Matter only.</span></span>
               </span>
             </article>
           </div>
@@ -469,10 +474,10 @@
       <div class="settings-subsection">
         <div class="settings-panel-head">
           <div>
-            <p class="app-eyebrow">Codex CLI</p>
-            <h3>Oracle runtime</h3>
+            <p class="app-eyebrow">AI sessions</p>
+            <h3>Session runtime</h3>
           </div>
-          <% if permitted?(:manage_workspace) %>
+          <% if permitted?(:manage_workspace) && @codex_sessions_allowed %>
             <%= link_to "Open session", codex_sessions_path, class: "app-btn app-btn-muted" %>
           <% end %>
         </div>
@@ -480,7 +485,7 @@
           <section>
             <h3>Connection</h3>
             <dl class="settings-key-values">
-              <div><dt>Runtime</dt><dd><%= @codex_cloud_runtime.tr("_", " ").titleize %></dd></div>
+              <div><dt>Runtime</dt><dd><%= @codex_sessions_allowed ? CodexSession.default_runtime_for(current_workspace).tr("_", " ").titleize : "Unavailable" %></dd></div>
               <div><dt>CLI model</dt><dd><%= @codex_cli_model %></dd></div>
               <div><dt>Workspace</dt><dd title="<%= @codex_working_directory %>"><%= @codex_working_directory %></dd></div>
               <div><dt>Cloud env</dt><dd title="<%= @codex_cloud_environment_id %>"><%= @codex_cloud_environment_id.presence || "Optional for Codex Cloud mode" %></dd></div>
@@ -503,7 +508,7 @@
                 <% end %>
               <% end %>
               <% if @recent_codex_sessions.empty? %>
-                <p class="linear-empty px-0 py-5 text-left">Open a session to run the first Oracle Codex CLI task from xmode.</p>
+                <p class="linear-empty px-0 py-5 text-left"><%= @codex_sessions_allowed ? "Open a session to use a runnable model profile or internal Codex runtime." : @model_access_message %></p>
               <% end %>
             </div>
           </section>
@@ -534,7 +539,7 @@
                   <span><%= profile.timeout_seconds %>s</span>
                 </span>
               </span>
-              <% if permitted?(:manage_integrations) %>
+              <% if permitted?(:manage_integrations) && @model_profiles_allowed %>
                 <span class="flex shrink-0 flex-wrap justify-end gap-2">
                   <% unless profile.default_profile? %>
                     <%= button_to "Make default", make_default_code_model_profile_path(profile), method: :patch, class: "app-btn app-btn-muted" %>
@@ -543,7 +548,7 @@
                 </span>
               <% end %>
             </article>
-            <% if permitted?(:manage_integrations) %>
+            <% if permitted?(:manage_integrations) && @model_profiles_allowed %>
               <details class="settings-list-row block">
                 <summary class="app-link cursor-pointer text-sm">Edit <%= profile.name %></summary>
                 <%= form_with model: profile, url: code_model_profile_path(profile), method: :patch, class: "mt-4 grid gap-4 md:grid-cols-2" do |form| %>
@@ -572,7 +577,7 @@
           <% end %>
         </div>
       </div>
-      <% if permitted?(:manage_integrations) %>
+      <% if permitted?(:manage_integrations) && @model_profiles_allowed %>
         <div class="settings-subsection">
           <div class="settings-panel-head">
             <div>

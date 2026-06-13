@@ -38,4 +38,18 @@ RSpec.describe SandboxSession, type: :model do
     expect(sandbox.finished_at).to be_present
     expect(sandbox.metadata).to include("stopped_by_user_id" => user.id)
   end
+
+  it "excludes expired open sessions from usage" do
+    user = User.create!(name: "Owner", email: "owner-sandbox-expired@example.com", password: "password123")
+    workspace = Workspace.create!(name: "Spec")
+    team = workspace.teams.create!(name: "Engineering")
+    workspace.memberships.create!(user: user, team: team, role: "owner")
+    project = workspace.projects.create!(team: team, title: "Sandbox Fixture")
+    run = workspace.pipeline_runs.create!(user: user, project: project, trigger: "sandbox", status: "completed")
+    workspace.sandbox_sessions.create!(pipeline_run: run, project: project, kind: "docker_worktree", status: "ready", expires_at: 1.hour.ago)
+
+    usage = described_class.open_usage_for(workspace: workspace, user: user)
+
+    expect(usage).to include(open_count: 0, used_count: 0)
+  end
 end

@@ -13,11 +13,15 @@
       </div>
     </div>
     <div class="flex flex-wrap gap-2">
-      <%= link_to qwen_admin_path, class: "app-btn app-btn-primary" do %>
-        <span>Model console</span>
+      <% if AiAccess.runnable_code_model_profiles(current_workspace).any? %>
+        <%= link_to qwen_admin_path, class: "app-btn app-btn-primary" do %>
+          <span>Model console</span>
+        <% end %>
       <% end %>
-      <%= link_to codex_sessions_path, class: "app-btn app-btn-muted" do %>
-        <span>Codex sessions</span>
+      <% if AiAccess.codex_sessions_allowed?(current_workspace) %>
+        <%= link_to codex_sessions_path, class: "app-btn app-btn-muted" do %>
+          <span>AI sessions</span>
+        <% end %>
       <% end %>
       <%= link_to audit_events_path, class: "app-btn app-btn-muted" do %>
         <span>Audit</span>

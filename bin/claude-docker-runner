@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Claude Code reads credentials and settings from its config directory. We point
+# it at a writable per-user path and seed it from the read-only auth volume
+# (mounted at /claude-auth) for the subscription / OAuth path. The BYOK path uses
+# ANTHROPIC_API_KEY from the environment and needs no files copied here.
+export CLAUDE_CONFIG_DIR="${CLAUDE_CONFIG_DIR:-/home/rails/.claude}"
+mkdir -p "${CLAUDE_CONFIG_DIR}"
+
+if [ -d /claude-auth ]; then
+  cp -a /claude-auth/. "${CLAUDE_CONFIG_DIR}/" 2>/dev/null || true
+fi
+
+exec "$@"

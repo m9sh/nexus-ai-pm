@@ -80,7 +80,7 @@ class SettingsController < AuthenticatedController
       {
         id: "models",
         label: "Models",
-        description: "Configure code-model routing, BYOK provider keys, Oracle Codex CLI sessions, and the default model used by planning and sandbox-adjacent work.",
+        description: "Configure code-model routing, BYOK provider keys, AI sessions, and the default model used by planning and sandbox-adjacent work.",
         icon: "cpu",
         href: "#models",
         action_label: "Model routing",
@@ -160,7 +160,10 @@ class SettingsController < AuthenticatedController
   end
 
   def code_model_detail
-    "#{default_code_model_profile.model} / #{CodexSession.default_runtime.tr("_", " ")}"
+    profile = default_code_model_profile
+    return AiAccess.model_access_label(current_workspace) unless profile
+
+    "#{profile.model} / #{CodexSession.default_runtime.tr("_", " ")}"
   end
 
   def local_model_base_url
@@ -201,6 +204,11 @@ class SettingsController < AuthenticatedController
   def load_local_model_settings
     @default_code_model_profile = default_code_model_profile
     @code_model_profiles = current_workspace.code_model_profiles.order(default_profile: :desc, provider: :asc, name: :asc)
+    @model_profiles_allowed = AiAccess.model_profiles_allowed?(current_workspace)
+    @codex_sessions_allowed = AiAccess.codex_sessions_allowed?(current_workspace)
+    @model_console_available = @default_code_model_profile&.runnable?
+    @model_access_label = AiAccess.model_access_label(current_workspace)
+    @model_access_message = AiAccess.model_access_message(current_workspace)
     @new_code_model_profile = current_workspace.code_model_profiles.new(
       provider: "openai",
       name: "OpenAI BYOK",
@@ -212,12 +220,12 @@ class SettingsController < AuthenticatedController
       context_window: 8192,
       status: "active"
     )
-    @code_model_provider_options = CodeModelProfile.provider_options
+    @code_model_provider_options = CodeModelProfile.provider_options(current_workspace)
     @code_model_status_options = CodeModelProfile::STATUSES.map { |status| [ status.titleize, status ] }
-    @local_model_base_url = @default_code_model_profile.base_url
-    @local_model_name = @default_code_model_profile.model
-    @local_model_runtime = @default_code_model_profile.provider
-    @local_model_timeout = @default_code_model_profile.timeout_seconds
+    @local_model_base_url = @default_code_model_profile&.base_url || "Not configured"
+    @local_model_name = @default_code_model_profile&.model || "BYOK required"
+    @local_model_runtime = @default_code_model_profile&.provider || "byok"
+    @local_model_timeout = @default_code_model_profile&.timeout_seconds || 0
     @local_model_enabled = ActiveModel::Type::Boolean.new.cast(ENV["LOCAL_MODEL_ENABLED"])
     @codex_runtime = CodexSession.default_runtime
     @codex_cli_model = CodexSession.default_model("local_cli")
@@ -225,6 +233,9 @@ class SettingsController < AuthenticatedController
     @codex_cloud_environment_id = ENV["CODEX_CLOUD_ENV_ID"].presence
     @codex_cloud_runtime = @codex_runtime
     @codex_cloud_model = ENV.fetch("CODEX_CLOUD_MODEL", "codex-cloud")
+    @claude_runtime = CodexSession.claude_default_runtime
+    @claude_cli_model = CodexSession.default_model("claude_cli")
+    @claude_runtime_available = AiAccess.claude_cli_runtime_allowed?(current_workspace)
     @codex_session_count = current_workspace.codex_sessions.count
     @recent_codex_sessions = current_workspace.codex_sessions.recent.limit(4)
     codex_cli_label = if @codex_runtime.in?(%w[local_cli docker_cli])
@@ -233,15 +244,18 @@ class SettingsController < AuthenticatedController
       CodexSession.runtime_label(@codex_runtime)
     end
     @local_model_rows = [
-      [ "Default profile", @default_code_model_profile.name ],
-      [ "Provider", @default_code_model_profile.display_provider ],
+      [ "Access", @model_access_label ],
+      [ "Default profile", @default_code_model_profile&.name || "Not configured" ],
+      [ "Provider", @default_code_model_profile&.display_provider || "OpenAI or Anthropic BYOK" ],
       [ "Model", @local_model_name ],
       [ "Endpoint", @local_model_base_url ],
-      [ "Credential mode", @default_code_model_profile.credential_label ],
+      [ "Credential mode", @default_code_model_profile&.credential_label || @model_access_message ],
       [ "Default mode", @local_model_enabled ? "Live for code-model actions" : "Action opt-in" ],
-      [ "Timeout", "#{@local_model_timeout} seconds" ],
-      [ "Codex CLI", codex_cli_label ],
-      [ "Codex Cloud", codex_cloud_configured? ? "Optional env configured" : "Optional" ]
+      [ "AI sessions", @codex_sessions_allowed ? CodexSession.default_runtime_for(current_workspace).tr("_", " ").titleize : @model_access_message ],
+      [ "Timeout", @local_model_timeout.positive? ? "#{@local_model_timeout} seconds" : "Not configured" ],
+      [ "Codex CLI", AiAccess.private_model_runtime_allowed?(current_workspace) ? codex_cli_label : "Ideal Matter only" ],
+      [ "Codex Cloud", codex_cloud_configured? ? "Optional env configured" : "Optional" ],
+      [ "Claude Code", @claude_runtime_available ? "#{CodexSession.runtime_label(@claude_runtime)} · #{@claude_cli_model}" : "Set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN" ]
     ]
   end
 

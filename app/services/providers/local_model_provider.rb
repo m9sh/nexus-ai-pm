@@ -82,6 +82,12 @@ module Providers
     end
 
     def live_provider?
+      live_requested? && code_model_profile&.runnable?
+    end
+
+    def live_requested?
+      return false if AiAccess.demo_workspace?(@run.workspace)
+
       @action.runtime_config["mode"] == "live" ||
         ActiveModel::Type::Boolean.new.cast(@action.runtime_config["live"]) ||
         ActiveModel::Type::Boolean.new.cast(ENV["LOCAL_MODEL_ENABLED"])
@@ -128,6 +134,7 @@ module Providers
         ],
         "changed_files_count" => 0
       }
+      apply_result_defaults!(output) if result_presentation_action?
       if planning_action?
         output["acceptance_checks"] = default_acceptance_checks
         output["risks"] = default_risks
@@ -506,10 +513,10 @@ module Providers
           @run.workspace.code_model_profiles.active.find_by(id: profile_id)
         elsif profile_name.present?
           @run.workspace.code_model_profiles.active.find_by(name: profile_name)
-        elsif live_provider? && requested_code_provider.present? && requested_code_provider != "ollama"
+        elsif live_requested? && requested_code_provider.present? && requested_code_provider != "ollama"
           @run.workspace.code_model_profiles.active.find_by(provider: requested_code_provider, default_profile: true) ||
             @run.workspace.code_model_profiles.active.find_by(provider: requested_code_provider)
-        elsif live_provider?
+        elsif live_requested?
           CodeModelProfile.ensure_default_for(@run.workspace)
         end
       end

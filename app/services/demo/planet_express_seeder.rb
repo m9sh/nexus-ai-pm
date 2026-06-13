@@ -12,6 +12,8 @@ module Demo
         description: <<~MARKDOWN,
           **Mission:** turn delivery exceptions, customer-impacting incidents, and operator requests into reviewed software changes.
 
+          **xmode use case:** event intake creates issues with enough repository and severity context for an operator to start a governed agent run.
+
           **Automation policy:** every code-changing run starts from an objective, produces a plan, pauses for approval when risk is unclear, runs checks, and opens a Change Request.
         MARKDOWN
         repository_url: "https://github.com/planet-express/delivery-automation.git"
@@ -22,7 +24,9 @@ module Demo
         description: <<~MARKDOWN,
           **Mission:** keep ship services deployable across recurring maintenance, dependency updates, and route safety changes.
 
-          **Operating constraint:** scheduled work can run automatically, but any runtime or dependency change still needs branch isolation and a Change Request.
+          **xmode use case:** scheduled maintenance runs gather dependency evidence, branch isolation, test output, and a reviewable Change Request package.
+
+          **Operating constraint:** scheduled work can run automatically, but any runtime or dependency change still needs branch isolation and operator review.
         MARKDOWN
         repository_url: "https://github.com/planet-express/ship-reliability.git"
       },
@@ -32,7 +36,9 @@ module Demo
         description: <<~MARKDOWN,
           **Mission:** convert route telemetry and failed-delivery patterns into safer dispatch behavior.
 
-          **Review policy:** model and routing changes require an explicit rollback note, focused tests, and operator approval before merge.
+          **xmode use case:** risky changes stop for human approval, preserve plan revisions, and keep rollback notes attached to the run.
+
+          **Review policy:** routing changes require an explicit rollback note, focused tests, and operator approval before merge.
         MARKDOWN
         repository_url: "https://github.com/planet-express/route-optimization.git"
       }
@@ -46,6 +52,10 @@ module Demo
           ## Objective
 
           Convert critical `delivery.failed` webhook events into actionable engineering work without requiring operators to manually copy payloads.
+
+          ## xmode use case
+
+          Signed event intake routes a production signal into a triaged issue, links the event, and preserves the raw payload for audit.
 
           ## Acceptance checks
 
@@ -67,6 +77,10 @@ module Demo
 
           Require operations approval before an agent-generated route recalculation change can proceed from plan to code.
 
+          ## xmode use case
+
+          Plan Review pauses the run before sandbox coding so the operator can approve, revise, or cancel risky automation.
+
           ## Risk
 
           Route changes can affect active deliveries. The run must show the proposed plan, expected blast radius, and rollback note before approval.
@@ -83,6 +97,10 @@ module Demo
           ## Objective
 
           Attach the **Update Dependencies** pipeline to Ship Reliability on a weekly cadence.
+
+          ## xmode use case
+
+          Recurring schedules can prepare maintenance work, but the resulting code still lands in a reviewable branch-backed Change Request.
 
           ## Done when
 
@@ -103,6 +121,10 @@ module Demo
 
           Prove that every code-changing automation run produces a branch-backed Change Request.
 
+          ## xmode use case
+
+          Sandbox execution captures changed files, stdout/stderr, a diff artifact, and the Change Request package before merge.
+
           ## Scope
 
           Use the test-runner cleanup as a controlled change: plan, code, run checks, review diff, and open a draft Change Request.
@@ -119,6 +141,10 @@ module Demo
           ## Objective
 
           Add an operator-facing rollback note for route model releases.
+
+          ## xmode use case
+
+          Governance records make risk, rollback, and verification visible after the run leaves the happy path.
 
           ## Required sections
 
@@ -140,6 +166,10 @@ module Demo
 
           Use the local `hello-world-typescript` repository to verify that xmode can clone a TypeScript project, run a deterministic package/script command, capture evidence, and detect a predictable sandbox diff.
 
+          ## xmode use case
+
+          Local fixtures prove sandbox cloning, command execution, artifact capture, and changed-file inventory without any external model.
+
           ## Done when
 
           - The sandbox clones the fixture repository.
@@ -158,11 +188,11 @@ module Demo
         <<~MARKDOWN,
           ## Objective
 
-          Use the `hello-world-rails` repository to verify that xmode can plan with Codex, pause for plan revision or approval, run coding in a hosted cloud worker sandbox, capture the README/service/test diff, and package the result into a Change Request.
+          Use the `hello-world-rails` repository to verify plan review, revision, hosted cloud-worker sandbox execution, README/service/test diff capture, and Change Request packaging.
 
           ## Done when
 
-          - Codex drafts a plan and the operator can approve or revise it.
+          - The demo walkthrough drafts a deterministic plan and the operator can approve or revise it.
           - The cloud worker sandbox clones the Rails fixture repository.
           - The run executes `ruby scripts/xmode_hello_world.rb`.
           - Evidence shows the Hello World README flow plus Ruby implementation files.
@@ -188,8 +218,10 @@ module Demo
         seed_user!
         seed_workspace!
         seed_default_members!
-        seed_code_model_profiles!
         WorkspaceDefaults.seed!(workspace)
+        cleanup_demo_model_access!
+        disable_demo_model_actions!
+        preserve_demo_sandbox_review_actions!
         cleanup_demo_interactions!
         seed_projects!
         seed_integrations!
@@ -247,36 +279,22 @@ module Demo
       end
     end
 
-    def seed_code_model_profiles!
-      qwen3 = seed_ollama_profile!(
-        name: "Oracle Qwen",
-        model: ENV.fetch("LOCAL_MODEL_NAME", CodeModelProfile::DEFAULT_MODELS.fetch("ollama")),
-        role: "deep_planning",
-        default_profile: false
-      )
-      qwen2 = seed_ollama_profile!(
-        name: "Oracle Qwen2 Fast",
-        model: ENV.fetch("LOCAL_MODEL_FAST_NAME", "qwen2.5-coder:1.5b"),
-        role: "fast_planning",
-        default_profile: false
-      )
-
-      current_default = workspace.code_model_profiles.find_by(default_profile: true)
-      qwen2.update!(default_profile: true) if current_default.blank? || current_default == qwen3
+    def cleanup_demo_model_access!
+      workspace.admin_model_requests.destroy_all
+      workspace.codex_sessions.destroy_all
+      workspace.code_model_profiles.destroy_all
     end
 
-    def seed_ollama_profile!(name:, model:, role:, default_profile:)
-      workspace.code_model_profiles.find_or_initialize_by(provider: "ollama", name: name).tap do |profile|
-        profile.model = model
-        profile.base_url = ENV["LOCAL_MODEL_BASE_URL"].presence || ENV["OLLAMA_BASE_URL"].presence || CodeModelProfile::DEFAULT_BASE_URLS.fetch("ollama")
-        profile.timeout_seconds = ENV.fetch("LOCAL_MODEL_TIMEOUT_SECONDS", 3600).to_i
-        profile.temperature = 0.2
-        profile.max_tokens = 1024
-        profile.context_window = 4096
-        profile.status = "active"
-        profile.default_profile = default_profile
-        profile.metadata = profile.metadata.to_h.merge("credential_mode" => "private_runtime", "demo" => true, "role" => role)
-        profile.save!
+    def disable_demo_model_actions!
+      workspace.action_definitions.where(provider: %w[code_model local_model ollama openai anthropic codex codex_cloud]).find_each do |action|
+        runtime_config = action.runtime_config.to_h.except("mode", "live", "code_model_profile", "code_model_profile_id")
+        action.update!(runtime_config: runtime_config.merge("demo_model_access" => "disabled"))
+      end
+    end
+
+    def preserve_demo_sandbox_review_actions!
+      workspace.action_definitions.where(key: "open-change-request").find_each do |action|
+        action.update!(runtime_config: action.runtime_config.to_h.merge("real_sandbox_in_demo" => true))
       end
     end
 

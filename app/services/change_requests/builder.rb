@@ -114,6 +114,7 @@ module ChangeRequests
       return {} unless repository.provider.in?(%w[github gitlab])
       return {} if change_request.external_id.present?
       return { "provider_status" => "missing_token" } if provider_token(repository).blank?
+      return {} if change_request.checks.to_h["provider_branch_push_status"] == "failed"
       return { "provider_status" => "branch_not_ready" } unless branch_ready?(change_request)
 
       response = case repository.provider
@@ -195,8 +196,7 @@ module ChangeRequests
     end
 
     def branch_ready?(change_request)
-      change_request.checks.to_h["branch_status"] == "created" ||
-        change_request.checks.to_h["provider_branch_pushed"] == true
+      change_request.checks.to_h["provider_branch_pushed"] == true
     end
 
     def provider_token(repository)

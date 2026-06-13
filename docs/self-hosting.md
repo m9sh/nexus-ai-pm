@@ -60,6 +60,33 @@ When a code-changing run has a repository connection backed by a GitHub App inst
 
 Applications can send bugs, warnings, and operational signals into the Event Inbox through the Node.js, Python, and Ruby event SDKs at `https://github.com/m9rc1n/xmode-events`. Configure the app URL, workspace slug, source, and workspace webhook secret from `Settings -> Integrations -> Signed webhook intake`.
 
+## Sandbox Execution
+
+Code-changing runs execute through one seam, `Sandboxes::Engine`, which selects an adapter from the execution environment's `runner_mode`:
+
+- `local_worktree` -> host process (developer machines)
+- `docker` -> a resource-bounded, hardened `docker run` on the local socket
+- `cloud_worker` (the default) -> host process, **unless** a sandbox engine is configured, in which case it runs in a real container
+
+This is deliberately gated: with no engine configured, `cloud_worker` runs the host process (unchanged), so dev and CI are unaffected. Enable real containers in production by setting one of:
+
+- `XMODE_SANDBOX_ENGINE=docker` — containerize `cloud_worker` on the local docker socket
+- `XMODE_SANDBOX_DOCKER_HOST=...` — point the sandbox engine at a dedicated docker host
+
+Tuning and hardening (optional; the engine falls back to the `CODEX_DOCKER_*` values when unset):
+
+- `XMODE_SANDBOX_STORAGE_VOLUME` — required in containerized prod; mounts the run worktree via the named volume (`xmode_storage`). A sibling container spawned from the job container cannot bind-mount a path that only exists inside the job container's volume, so the named volume is the only mount the host daemon can resolve.
+- `XMODE_SANDBOX_CPUS` / `XMODE_SANDBOX_MEMORY` / `XMODE_SANDBOX_PIDS` / `XMODE_SANDBOX_TMPFS` / `XMODE_SANDBOX_NETWORK` — resource and egress limits.
+- `XMODE_SANDBOX_READONLY_ROOT=1` — opt-in read-only root filesystem (breaks workloads that write outside the workspace or `/tmp`).
+
+Containers always run with `--cap-drop ALL` and `--security-opt no-new-privileges`, and the docker socket is never mounted into a sandbox container.
+
+Persistent project machines keep a warm per-project checkout and branch a fresh `git worktree` per run instead of cloning every time. Enable with `XMODE_PROJECT_MACHINES=1`.
+
+Sandbox sessions expire (`expires_at`) and are reaped hourly by `SandboxReaperJob`: expired sessions are destroyed, any container/volume removed, and the worktree checkout reclaimed (run artifacts are preserved). Codex Cloud tasks are polled to completion by `CodexCloudPollJob` and a recurring sweep, streaming the transcript back into the session and capturing the diff for review.
+
+See `docs/sandbox-architecture.md` for the full design.
+
 ## Production Shape
 
 xmode is designed to run as:

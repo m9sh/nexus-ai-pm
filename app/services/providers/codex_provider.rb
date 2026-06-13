@@ -313,7 +313,7 @@ module Providers
     end
 
     def live_provider?
-      live_requested? && openai_api_key.present?
+      live_requested? && AiAccess.private_model_runtime_allowed?(@run.workspace) && openai_api_key.present?
     end
 
     def live_requested?

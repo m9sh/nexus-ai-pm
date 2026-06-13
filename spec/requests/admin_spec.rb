@@ -43,12 +43,13 @@ RSpec.describe "Workspace admin", type: :request do
     expect(response.body).to include("Failed runs")
     expect(response.body).to include("Admin Check")
     expect(response.body).to include("Webhook intake")
-    expect(response.body).to include("Model console")
+    expect(response.body).not_to include("Model console")
+    expect(response.body).not_to include("AI sessions")
   end
 
   it "blocks regular members" do
     user = User.create!(name: "Member", email: "member-admin@example.com", password: "password123")
-    workspace = Workspace.create!(name: "Spec")
+    workspace = Workspace.create!(name: "Ideal Matter", slug: "ideal-matter")
     team = workspace.teams.create!(name: "Engineering", key: "eng")
     workspace.memberships.create!(user: user, team: team, role: "member")
 
@@ -60,7 +61,7 @@ RSpec.describe "Workspace admin", type: :request do
 
   it "shows the model console to workspace admins" do
     user = User.create!(name: "Owner", email: "owner-qwen@example.com", password: "password123")
-    workspace = Workspace.create!(name: "Spec")
+    workspace = Workspace.create!(name: "Ideal Matter", slug: "ideal-matter")
     team = workspace.teams.create!(name: "Engineering", key: "eng")
     workspace.memberships.create!(user: user, team: team, role: "owner")
 
@@ -78,7 +79,7 @@ RSpec.describe "Workspace admin", type: :request do
 
   it "blocks regular members from the model console" do
     user = User.create!(name: "Member", email: "member-qwen@example.com", password: "password123")
-    workspace = Workspace.create!(name: "Spec")
+    workspace = Workspace.create!(name: "Ideal Matter", slug: "ideal-matter")
     team = workspace.teams.create!(name: "Engineering", key: "eng")
     workspace.memberships.create!(user: user, team: team, role: "member")
 
@@ -90,7 +91,7 @@ RSpec.describe "Workspace admin", type: :request do
 
   it "queues admin prompts for the selected local model" do
     user = User.create!(name: "Owner", email: "owner-qwen-post@example.com", password: "password123")
-    workspace = Workspace.create!(name: "Spec")
+    workspace = Workspace.create!(name: "Ideal Matter", slug: "ideal-matter")
     team = workspace.teams.create!(name: "Engineering", key: "eng")
     workspace.memberships.create!(user: user, team: team, role: "owner")
 
@@ -149,7 +150,7 @@ RSpec.describe "Workspace admin", type: :request do
 
   it "lets a custom model override the selected preset" do
     user = User.create!(name: "Owner", email: "owner-model-custom@example.com", password: "password123")
-    workspace = Workspace.create!(name: "Spec")
+    workspace = Workspace.create!(name: "Ideal Matter", slug: "ideal-matter")
     team = workspace.teams.create!(name: "Engineering", key: "eng")
     workspace.memberships.create!(user: user, team: team, role: "owner")
 
@@ -193,7 +194,7 @@ RSpec.describe "Workspace admin", type: :request do
 
   it "rejects invalid model tags" do
     user = User.create!(name: "Owner", email: "owner-model-invalid@example.com", password: "password123")
-    workspace = Workspace.create!(name: "Spec")
+    workspace = Workspace.create!(name: "Ideal Matter", slug: "ideal-matter")
     team = workspace.teams.create!(name: "Engineering", key: "eng")
     workspace.memberships.create!(user: user, team: team, role: "owner")
 
@@ -207,7 +208,7 @@ RSpec.describe "Workspace admin", type: :request do
 
   it "requires a prompt for model requests" do
     user = User.create!(name: "Owner", email: "owner-qwen-blank@example.com", password: "password123")
-    workspace = Workspace.create!(name: "Spec")
+    workspace = Workspace.create!(name: "Ideal Matter", slug: "ideal-matter")
     team = workspace.teams.create!(name: "Engineering", key: "eng")
     workspace.memberships.create!(user: user, team: team, role: "owner")
 

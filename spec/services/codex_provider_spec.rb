@@ -92,7 +92,7 @@ RSpec.describe "Codex/OpenAI provider adapter" do
         }.to_json
       )
 
-    workspace = Workspace.create!(name: "Spec")
+    workspace = Workspace.create!(name: "Ideal Matter", slug: "ideal-matter")
     action = workspace.action_definitions.create!(
       key: "openai-plan",
       name: "OpenAI Plan",

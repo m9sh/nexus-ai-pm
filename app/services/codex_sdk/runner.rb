@@ -25,17 +25,64 @@ module CodexSdk
     def call
       started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       response = case @session.runtime
+      when "model_profile" then model_profile_response
       when "cloud_subscription" then cloud_subscription_response
       when "docker_cli" then docker_cli_response
       when "local_cli" then local_cli_response
+      when "claude_cli" then claude_cli_response
+      when "claude_docker_cli" then claude_docker_cli_response
       when "mock" then mock_response
-      else raise Error, "Unsupported Codex runtime: #{@session.runtime}"
+      else raise Error, "Unsupported AI session runtime: #{@session.runtime}"
       end
       response.duration_ms = elapsed_ms(started_at)
       response
     end
 
     private
+
+    def model_profile_response
+      profile = @session.code_model_profile
+      raise Error, "Model profile is not configured for this session" if profile.blank?
+      raise Error, "#{profile.name} is not runnable" unless profile.runnable?
+
+      provider_response = Providers::CodeModelClient.call_profile(
+        profile,
+        messages: model_profile_messages,
+        response_format: nil
+      )
+
+      Response.new(
+        content: provider_response.content,
+        metadata: {
+          "runtime" => "model_profile",
+          "provider" => provider_response.provider,
+          "model" => provider_response.model,
+          "code_model_profile_id" => profile.id,
+          "code_model_profile_name" => profile.name,
+          "provider_response_id" => provider_response.response_id,
+          "provider_usage" => provider_response.usage
+        }.compact
+      )
+    rescue Providers::CodeModelClient::Error => e
+      raise Error, e.message
+    end
+
+    def model_profile_messages
+      [
+        {
+          role: "system",
+          content: <<~PROMPT.squish
+            You are xmode's workspace AI session. Answer with clear implementation guidance,
+            preserve the release boundary, and do not claim files changed unless the session
+            actually ran commands or the user supplied evidence.
+          PROMPT
+        },
+        {
+          role: "user",
+          content: prompt
+        }
+      ]
+    end
 
     def cloud_subscription_response
       raise Error, "Codex Cloud environment is not configured. Set CODEX_CLOUD_ENV_ID or provide a session environment." if @session.cloud_environment_id.blank?
@@ -103,6 +150,150 @@ module CodexSdk
       cleanup_docker_container(container_name) if container_name.present? && !completed
     end
 
+    def claude_cli_response
+      command = claude_exec_command
+
+      stdout, stderr, status = capture_command(command, stdin_data: prompt)
+      raise Error, command_error("Claude Code CLI session failed", stderr, stdout) unless status.success?
+
+      claude_response(command, stdout, stderr, "claude_cli")
+    end
+
+    def claude_docker_cli_response
+      container_name = claude_docker_container_name
+      command = claude_docker_cli_command(container_name)
+      completed = false
+
+      stdout, stderr, status = capture_command(command, stdin_data: prompt)
+      completed = true
+      raise Error, command_error("Claude Code Docker CLI session failed", stderr, stdout) unless status.success?
+
+      claude_response(command, stdout, stderr, "claude_docker_cli")
+    ensure
+      cleanup_docker_container(container_name) if container_name.present? && !completed
+    end
+
+    # Claude Code is invoked headless: the prompt is piped on stdin (`-p` reads
+    # stdin for pipes), `--output-format json` returns a single result object,
+    # and the working directory is the session sandbox (set via chdir for the
+    # host runtime and --workdir for the container).
+    def claude_exec_command(docker_sandbox: false)
+      command = [
+        "claude",
+        "-p",
+        "--output-format",
+        "json",
+        "--model",
+        @session.model
+      ]
+      command += if docker_sandbox
+        # The container is the sandbox, so skip interactive permission prompts.
+        [ "--permission-mode", "bypassPermissions", "--dangerously-skip-permissions" ]
+      else
+        [ "--permission-mode", claude_host_permission_mode ]
+      end
+      command
+    end
+
+    def claude_host_permission_mode
+      @session.sandbox_mode == "read-only" ? "default" : "acceptEdits"
+    end
+
+    def claude_docker_cli_command(container_name)
+      [
+        "docker",
+        "run",
+        "--interactive",
+        "--rm",
+        "--name",
+        container_name,
+        "--network",
+        ENV.fetch("CLAUDE_DOCKER_NETWORK", "bridge"),
+        "--cpus",
+        ENV.fetch("CLAUDE_DOCKER_CPUS", "2"),
+        "--memory",
+        ENV.fetch("CLAUDE_DOCKER_MEMORY", "4g"),
+        "--pids-limit",
+        ENV.fetch("CLAUDE_DOCKER_PIDS_LIMIT", "512"),
+        "--tmpfs",
+        "/tmp:rw,exec,nosuid,size=#{ENV.fetch("CLAUDE_DOCKER_TMPFS_SIZE", "1g")}",
+        "--volume",
+        "#{ENV.fetch("CLAUDE_DOCKER_STORAGE_VOLUME", "xmode_storage")}:/rails/storage",
+        "--volume",
+        "#{ENV.fetch("CLAUDE_DOCKER_AUTH_VOLUME", "xmode_claude")}:/claude-auth:ro",
+        "--env",
+        "CLAUDE_CONFIG_DIR=/home/rails/.claude",
+        *claude_credential_env_args,
+        "--workdir",
+        session_working_directory.to_s,
+        claude_docker_runtime_image,
+        "bash",
+        "/rails/bin/claude-docker-runner",
+        *claude_exec_command(docker_sandbox: true)
+      ]
+    end
+
+    # Pass credentials through by name (not value) so secrets never land in the
+    # process table. Both auth modes are supported: ANTHROPIC_API_KEY (BYOK) and
+    # CLAUDE_CODE_OAUTH_TOKEN (subscription); the auth volume covers OAuth creds.
+    def claude_credential_env_args
+      %w[ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_MODEL].flat_map do |var|
+        ENV[var].present? ? [ "--env", var ] : []
+      end
+    end
+
+    def claude_docker_runtime_image
+      ENV.fetch("CLAUDE_DOCKER_IMAGE", docker_runtime_image)
+    end
+
+    def claude_docker_container_name
+      "xmode-claude-#{@message.id}"
+    end
+
+    def claude_response(command, stdout, stderr, runtime)
+      parsed = parse_claude_result(stdout)
+      Response.new(
+        content: claude_content(parsed, stdout, stderr),
+        metadata: {
+          "runtime" => runtime,
+          "command" => command,
+          "stdout" => stdout,
+          "stderr" => stderr,
+          "model" => @session.model,
+          "claude_session_id" => (parsed["session_id"] if parsed.is_a?(Hash)),
+          "provider_usage" => (parsed["usage"] if parsed.is_a?(Hash)),
+          "total_cost_usd" => (parsed["total_cost_usd"] if parsed.is_a?(Hash))
+        }.compact
+      )
+    end
+
+    def parse_claude_result(stdout)
+      text = stdout.to_s.strip
+      return if text.blank?
+
+      JSON.parse(text)
+    rescue JSON::ParserError
+      stdout.to_s.lines.reverse_each do |line|
+        parsed = begin
+          JSON.parse(line)
+        rescue JSON::ParserError
+          nil
+        end
+        return parsed if parsed.is_a?(Hash)
+      end
+      nil
+    end
+
+    def claude_content(parsed, stdout, stderr)
+      if parsed.is_a?(Hash)
+        text = parsed["result"].presence || parsed["content"].presence
+        return text if text.present?
+        return "Claude session error: #{parsed["error"]}" if parsed["is_error"] && parsed["error"].present?
+      end
+
+      stdout.presence || stderr.to_s
+    end
+
     def codex_exec_command(docker_sandbox: false)
       command = [
         "codex",
@@ -118,11 +309,16 @@ module CodexSdk
       end
       command << "--skip-git-repo-check"
       command << "--ephemeral" if docker_sandbox
-      command += [ "-C", @session.working_directory ] if @session.working_directory.present?
+      command += [ "-C", session_working_directory ] if session_working_directory.present?
       command << "-"
       command
     end
 
+    # NOTE: this proven storage-volume argv (--volume xmode_storage:/rails/storage)
+    # is now mirrored by Sandboxes::Providers::DockerEngine. Converging these agent
+    # CLI runtimes onto the shared sandbox engine — so the agent develops *inside*
+    # the run's sandbox worktree and its diff flows through ChangeRequests::Builder —
+    # is Phase D.
     def docker_cli_command(container_name)
       [
         "docker",
@@ -272,8 +468,16 @@ module CodexSdk
       )
     end
 
+    # The agent develops *inside* the run's sandbox worktree when the session is
+    # bound to one (CodexSession#sandbox_session), so its edits land in the same
+    # checkout the pipeline captures and packages into a Change Request. Falls back
+    # to the session's own working directory (a scratch dir) otherwise.
+    def session_working_directory
+      @session.sandbox_session&.worktree_path.presence || @session.working_directory
+    end
+
     def command_directory
-      directory = @session.working_directory.presence || default_command_directory
+      directory = session_working_directory.presence || default_command_directory
       FileUtils.mkdir_p(directory) if safe_storage_directory?(directory)
       directory
     end
@@ -287,12 +491,12 @@ module CodexSdk
     end
 
     def cli_runtime?
-      @session.local_cli? || @session.docker_cli?
+      @session.local_cli? || @session.docker_cli? || @session.claude_runtime?
     end
 
     def prompt
       <<~PROMPT
-        # xmode Codex Session
+        # xmode AI Session
 
         Session: #{@session.id}
         Runtime: #{@session.runtime_label}
@@ -306,7 +510,11 @@ module CodexSdk
         ## New Instruction
         #{@message.content}
 
-        Work as a cloud coding agent. Keep code-changing work isolated, explain what changed, and make results reviewable through a Change Request.
+        Work as a coding assistant for this workspace. Keep code-changing work isolated, explain what changed, and make results reviewable through a Change Request.
+
+        ## Release Boundary
+
+        Do not run `git push`, `gh`, or direct GitHub/GitLab API calls to create remote branches or pull requests unless explicit provider credentials are present in the session environment. Prefer a local branch, local commit, changed-file evidence, and a patch artifact. xmode will push the reviewed branch and open the provider Change Request through its configured integration after operator review.
       PROMPT
     end
 
@@ -317,7 +525,7 @@ module CodexSdk
 
       transcript_budget = [ max_bytes - 2_400, 0 ].max
       <<~PROMPT
-        # xmode Codex Session
+        # xmode AI Session
 
         Session: #{@session.id}
         Runtime: #{@session.runtime_label}
@@ -331,7 +539,11 @@ module CodexSdk
         ## New Instruction
         #{@message.content}
 
-        Work as a cloud coding agent. Keep code-changing work isolated, explain what changed, and make results reviewable through a Change Request.
+        Work as a coding assistant for this workspace. Keep code-changing work isolated, explain what changed, and make results reviewable through a Change Request.
+
+        ## Release Boundary
+
+        Do not run `git push`, `gh`, or direct GitHub/GitLab API calls to create remote branches or pull requests unless explicit provider credentials are present in the session environment. Prefer a local branch, local commit, changed-file evidence, and a patch artifact. xmode will push the reviewed branch and open the provider Change Request through its configured integration after operator review.
       PROMPT
     end
 

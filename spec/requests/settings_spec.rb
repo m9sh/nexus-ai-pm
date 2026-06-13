@@ -15,10 +15,11 @@ RSpec.describe "Settings", type: :request do
     expect(response.body).to include("Single sign-on")
     expect(response.body).to include("Providers, repositories, and webhooks")
     expect(response.body).to include("Code model routing")
-    expect(response.body).to include("qwen3-coder:30b")
-    expect(response.body).to include("OpenAI BYOK")
+    expect(response.body).to include("Disabled for demo")
+    expect(response.body).to include("Demo workspaces show deterministic product walkthroughs and cannot run AI models.")
+    expect(response.body).not_to include("qwen3-coder:30b")
     expect(response.body).to include("Workspace code models")
-    expect(response.body).to include("Add provider profile")
+    expect(response.body).not_to include("Add provider profile")
     expect(response.body).to include("Repository automation app")
     expect(response.body).to include("Create GitHub App")
     expect(response.body).to include("Runner minutes")
@@ -37,7 +38,7 @@ RSpec.describe "Settings", type: :request do
     expect(doc.at_css(%(section#security.settings-panel))).to be_present
     expect(doc.at_css(%(section#integrations.settings-panel))).to be_present
     expect(doc.at_css(%(section#models.settings-panel))).to be_present
-    expect(doc.at_css(%(form[action="#{code_model_profiles_path}"]))).to be_present
+    expect(doc.at_css(%(form[action="#{code_model_profiles_path}"]))).to be_nil
     expect(doc.at_css(%(form[action="#{github_app_manifest_integrations_path}"]))).to be_present
     expect(doc.css(".settings-list-row").size).to be >= 6
     expect(doc.at_css(%(a.settings-nav-link[href="#{settings_path(section: "overview")}"]))).to be_present

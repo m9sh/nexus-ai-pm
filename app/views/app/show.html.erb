@@ -155,7 +155,7 @@
           <div class="ops-section-head">
             <div>
               <p class="app-eyebrow">Planet Express demo</p>
-              <h2>Run the core loop</h2>
+              <h2>Run a deterministic core loop</h2>
             </div>
           </div>
           <%= form_with url: run_pipeline_path(@demo_agent_pipeline), method: :post, class: "space-y-4" do %>
@@ -178,6 +178,7 @@
                     options_from_collection_for_select(@demo_agent_projects || [], :id, :title, (@demo_agent_projects || []).first&.id),
                     class: "app-input" %>
             </div>
+            <p class="record-point-meta">The demo uses scripted agent output so visitors can inspect the workflow without model credentials.</p>
             <%= submit_tag "Run demo agent", class: "app-btn app-btn-primary w-full" %>
           <% end %>
         </section>

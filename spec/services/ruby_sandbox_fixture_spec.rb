@@ -206,21 +206,21 @@ RSpec.describe "Ruby Rails sandbox fixture" do
     expect(run.reload.status).to eq("waiting_for_input")
     expect(review_step).to have_attributes(status: "waiting_for_input")
     expect(run.run_messages.pending.last.content).to include("Review the code and visual evidence")
-    expect(Providers::CodeModelClient).to have_received(:call).with(hash_including(provider: "ollama", model: "qwen2.5-coder:1.5b")).at_least(:once)
+    expect(Providers::CodeModelClient).not_to have_received(:call)
     expect(cloud_step.output_json).to include("status" => "completed")
     expect(cloud_step.output_json.fetch("changed_files_count")).to be >= 1
     expect(changed_paths).to include("README.md")
-    expect(result_step.output_json.fetch("summary")).to include("Qwen prepared")
+    expect(result_step.output_json.fetch("summary")).to include("Local model prepared Present Sandbox Result")
     expect(sandbox).to have_attributes(kind: "cloud_vm", status: "ready")
     expect(sandbox.execution_environment).to have_attributes(runner_mode: "cloud_worker", language: "ruby", framework: "rails")
     expect(sandbox.metadata).to include(
       "cloud_worker" => true,
       "runner_mode" => "cloud_worker",
       "sandbox_kind" => "cloud_vm",
-      "agent_model" => "qwen2.5-coder:1.5b",
       "agent_instruction_artifact" => "agent-instruction.md"
     )
     expect(instruction).to include("Codex prepared the cloud Rails plan.", "Make the plan explicit that all code changes happen in the cloud sandbox.")
+    expect(instruction).to include("Model access disabled")
     expect(sandbox_path.join("README.md").read).to include("Hello World Feature Flow", "Review gate evidence for run #{run.id}")
     expect(run.run_artifacts.where(action_run_step: cloud_step).pluck(:name)).to include("agent-instruction.md")
 
