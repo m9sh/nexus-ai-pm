@@ -20,6 +20,8 @@
 /.kamal/secrets-common
 /.kamal/postgres-password
 /.kamal/active-record-encryption-*
+/.kamal/anthropic-api-key
+/.kamal/claude-code-oauth-token
 
 # Stray local artifacts (runtime logs, private business materials)
 /error.log

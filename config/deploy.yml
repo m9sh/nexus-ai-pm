@@ -110,10 +110,11 @@ env:
     - ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY
     - ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY
     - ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT
-    # Uncomment to enable the Claude Code runtimes (set in .kamal/secrets).
-    # BYOK uses ANTHROPIC_API_KEY; subscription auth uses CLAUDE_CODE_OAUTH_TOKEN.
-    # - ANTHROPIC_API_KEY
-    # - CLAUDE_CODE_OAUTH_TOKEN
+    # Claude Code runtimes. BYOK uses ANTHROPIC_API_KEY; subscription uses
+    # CLAUDE_CODE_OAUTH_TOKEN. Both resolve from gitignored files in .kamal/ and
+    # default to empty (runtime disabled, deploy unaffected) until a credential is set.
+    - ANTHROPIC_API_KEY
+    - CLAUDE_CODE_OAUTH_TOKEN
 
 volumes:
   - "xmode_storage:/rails/storage"
