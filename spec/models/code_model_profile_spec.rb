@@ -71,4 +71,28 @@ RSpec.describe CodeModelProfile, type: :model do
       )
     }.to raise_error(ActiveRecord::RecordInvalid, /Api key is required/)
   end
+
+  it "destroys leftover profiles on a demo workspace without promoting a new default" do
+    workspace = Workspace.create!(name: "Ideal Matter", slug: "ideal-matter")
+    ollama = workspace.code_model_profiles.create!(
+      name: "Ollama",
+      provider: "ollama",
+      model: "qwen3-coder:30b",
+      base_url: "http://xmode-ollama:11434",
+      default_profile: true
+    )
+    openai = workspace.code_model_profiles.create!(
+      name: "OpenAI",
+      provider: "openai",
+      model: "gpt-4.1",
+      base_url: "https://api.openai.com/v1",
+      api_key: "sk-spec"
+    )
+    workspace.update_column(:demo, true)
+
+    expect { workspace.code_model_profiles.destroy_all }.not_to raise_error
+    expect(workspace.code_model_profiles.reload).to be_empty
+    expect { ollama.reload }.to raise_error(ActiveRecord::RecordNotFound)
+    expect { openai.reload }.to raise_error(ActiveRecord::RecordNotFound)
+  end
 end

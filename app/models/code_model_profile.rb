@@ -178,6 +178,7 @@ class CodeModelProfile < ApplicationRecord
   end
 
   def promote_replacement_default
+    return if workspace.demo?
     return if workspace.code_model_profiles.where(default_profile: true).exists?
 
     workspace.code_model_profiles.active.order(:created_at, :id).first&.update!(default_profile: true)
